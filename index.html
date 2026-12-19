@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f1a" />
+  <title>Conversion Battle</title>
+  <link rel="icon" href="assets/character.png" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game"></canvas>
+
+    <div id="hud" class="hidden">
+      <div id="topbar">
+        <div id="stats" class="panel">
+          <div class="stage-row"><span id="stageLabel">Stage 1</span><span id="sectorLabel">Sectors 0/5</span></div>
+          <div class="bar hp"><div id="hpFill"></div><span id="hpText">100</span></div>
+          <div class="counts">
+            <span class="c-foll">▲ <b id="squadCount">0</b></span>
+            <span class="c-civ">● <b id="civCount">0</b></span>
+            <span class="c-enemy">✖ <b id="enemyCount">0</b></span>
+            <span class="timer" id="timeLabel">0:00</span>
+          </div>
+          <div class="order-row">Order: <b id="orderLabel">FOLLOW</b></div>
+        </div>
+        <div id="minimapWrap" class="panel"><canvas id="minimap"></canvas></div>
+      </div>
+
+      <div id="toast" class="hidden"></div>
+      <div id="danger" class="hidden">⚠ Danger! Fall back and regroup</div>
+
+      <div id="buttons">
+        <button class="icon-btn" id="muteBtn" aria-label="Mute sound">🔊</button>
+        <div class="spacer"></div>
+        <button class="ability" id="btnOrder" data-key="Q"><span class="ab-icon">⚑</span><span class="ab-name">Order</span><span class="ab-sub" id="orderSub">FOLLOW</span><i class="cd"></i></button>
+        <button class="ability pulse" id="btnPulse" data-key="Space"><span class="ab-icon">◉</span><span class="ab-name">Pulse</span><span class="ab-sub">Convert</span><i class="cd"></i></button>
+        <button class="ability" id="btnDash" data-key="E"><span class="ab-icon">»</span><span class="ab-name">Dash</span><span class="ab-sub">Sprint</span><i class="cd"></i></button>
+      </div>
+    </div>
+
+    <div id="titleScreen" class="overlay">
+      <div class="card">
+        <div class="logo-row"><img id="logoSprite" src="assets/character.png" alt="" /><h1>Conversion<br/>Battle</h1></div>
+        <p class="tagline">Win hearts, build a squad, take all five sectors.</p>
+        <button class="big-btn" id="playBtn">▶ Play</button>
+        <div class="controls">
+          <div><b>Move</b> Click / tap the map or minimap · WASD / Arrows</div>
+          <div><b>Convert</b> Walk near white civilians to win them over</div>
+          <div><b>Space</b> Convert Pulse · <b>Q</b> Squad Order (Follow / Hunt / Hold) · <b>E</b> Dash</div>
+          <div><b>Win</b> Capture all 5 sectors or defeat every red squad</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="endScreen" class="overlay hidden">
+      <div class="card">
+        <h1 id="endTitle">Victory!</h1>
+        <p class="tagline" id="endReason"></p>
+        <div class="stats-grid" id="endStats"></div>
+        <div class="btn-row">
+          <button class="big-btn" id="nextBtn">Next Stage ▶</button>
+          <button class="big-btn secondary" id="againBtn">Play Again</button>
+          <button class="big-btn secondary" id="retryBtn">↻ Retry</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="loading" class="overlay"><div class="card"><h1>Loading…</h1></div></div>
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>
