@@ -572,7 +572,7 @@
     if (G.state !== "playing") return;
     G.order = ORDERS[(ORDERS.indexOf(G.order) + 1) % ORDERS.length];
     Sound.order();
-    showToast("Order: " + G.order + " — " + ORDER_HINT[G.order], 2);
+    showToast("Order: " + G.order + (innerWidth < 700 ? "" : " — " + ORDER_HINT[G.order]), 2);
     for (const f of G.followers) { f.repathT = 0; f.path = null; }
     updateHud();
   }
@@ -1210,7 +1210,7 @@
     if (G.state === "playing") {
       ctx.font = "bold " + Math.max(10, Math.round(tile * 0.28)) + "px sans-serif";
       ctx.fillStyle = "rgba(63,227,255,.9)";
-      ctx.fillText(G.order, X(G.player.x), Y(G.player.y) + tile * 0.62);
+      ctx.fillText(G.order, X(G.player.x), Y(G.player.y) + tile * 0.78);
     }
 
     // low health vignette
