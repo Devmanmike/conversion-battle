@@ -731,7 +731,7 @@
       const dmg = (9 + touching * 4) * dt;
       p.hp -= dmg; p.lastHit = G.time;
       if (Math.random() < dt * 4) { Sound.hurt(); G.shake = Math.max(G.shake, 0.12); burst(p.x, p.y, "#ff6070", 3, 2); }
-    } else if (G.time - p.lastHit > 3 && p.hp < p.maxHp) {
+    } else if (p.hp > 0 && G.time - p.lastHit > 3 && p.hp < p.maxHp) {
       p.hp = Math.min(p.maxHp, p.hp + 7 * dt);
     }
     const danger = p.hp < 30 || (touching && p.hp < 60);
