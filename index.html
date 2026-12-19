@@ -25,18 +25,25 @@
           </div>
           <div class="order-row">Order: <b id="orderLabel">FOLLOW</b></div>
         </div>
-        <div id="minimapWrap" class="panel"><canvas id="minimap"></canvas></div>
+        <div id="rightCol">
+          <div id="minimapWrap" class="panel"><canvas id="minimap"></canvas></div>
+          <button class="icon-btn" id="muteBtn" aria-label="Mute sound">🔊</button>
+        </div>
       </div>
 
       <div id="toast" class="hidden"></div>
       <div id="danger" class="hidden">⚠ Danger! Fall back and regroup</div>
 
       <div id="buttons">
-        <button class="icon-btn" id="muteBtn" aria-label="Mute sound">🔊</button>
-        <div class="spacer"></div>
         <button class="ability" id="btnOrder" data-key="Q"><span class="ab-icon">⚑</span><span class="ab-name">Order</span><span class="ab-sub" id="orderSub">FOLLOW</span><i class="cd"></i></button>
         <button class="ability pulse" id="btnPulse" data-key="Space"><span class="ab-icon">◉</span><span class="ab-name">Pulse</span><span class="ab-sub">Convert</span><i class="cd"></i></button>
         <button class="ability" id="btnDash" data-key="E"><span class="ab-icon">»</span><span class="ab-name">Dash</span><span class="ab-sub">Sprint</span><i class="cd"></i></button>
+        <button class="ability attack" id="btnAttack" data-key="F"><span class="ab-icon">✦</span><span class="ab-name">Attack</span><span class="ab-sub">Bolt</span><i class="cd"></i></button>
+      </div>
+
+      <div id="stick" aria-label="Move joystick" role="application">
+        <span class="stick-arrow up">▲</span><span class="stick-arrow down">▼</span><span class="stick-arrow left">◀</span><span class="stick-arrow right">▶</span>
+        <div id="knob"></div>
       </div>
     </div>
 
@@ -46,9 +53,10 @@
         <p class="tagline">Win hearts, build a squad, take all five sectors.</p>
         <button class="big-btn" id="playBtn">▶ Play</button>
         <div class="controls">
-          <div><b>Move</b> Click / tap the map or minimap · WASD / Arrows</div>
+          <div><b>Move</b> Drag the bottom-left joystick · Click / tap the map or minimap · WASD / Arrows</div>
           <div><b>Convert</b> Walk near white civilians to win them over</div>
-          <div><b>Space</b> Convert Pulse · <b>Q</b> Squad Order (Follow / Hunt / Hold) · <b>E</b> Dash</div>
+          <div><b>F / Shift</b> Attack (energy bolt, auto-aims at nearby enemies) · <b>Space</b> Convert Pulse · <b>Q</b> Squad Order · <b>E</b> Dash</div>
+          <div><b>Squad</b> Troopers, speedy Scouts, tough Brutes, ranged Blasters and healing Recruiters</div>
           <div><b>Win</b> Capture all 5 sectors or defeat every red squad</div>
         </div>
       </div>

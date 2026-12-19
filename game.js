@@ -110,6 +110,8 @@
       src.start(t);
     },
     step() { this.tone(320, 0.04, "triangle", 0.05); },
+    attack() { this.tone(900, 0.09, "square", 0.09, -600); this.noise(0.06, 0.08); },
+    hit() { this.noise(0.07, 0.18); this.tone(220, 0.07, "square", 0.08, -120); },
     convert() { this.tone(660, 0.12, "sine", 0.18); this.tone(990, 0.18, "sine", 0.16, 0, 0.08); this.tone(1320, 0.2, "triangle", 0.08, 0, 0.16); },
     enemyConvert() { this.tone(300, 0.18, "sawtooth", 0.08, -120); },
     pulse() { this.tone(180, 0.5, "sawtooth", 0.16, 700); this.tone(520, 0.45, "sine", 0.14, 900); this.noise(0.3, 0.08); },
@@ -129,7 +131,7 @@
 
   // ---------------------------------------------------------------- sprites
   const Sprites = {
-    image: null, loaded: false, failed: false, variants: {},
+    image: null, loaded: false, failed: false, variants: {}, civTints: [],
     load() {
       return new Promise((resolve) => {
         const img = new Image();
@@ -158,6 +160,7 @@
       const base = this.loaded ? this.image : this.fallbackBase();
       const h = 96, w = Math.round(h * base.width / base.height);
       for (const [name, color] of Object.entries(COL)) this.variants[name] = this.tint(base, w, h, color);
+      this.civTints = CIV_TINTS.map(c => this.tint(base, w, h, c));
     },
     tint(base, w, h, color) {
       const c = document.createElement("canvas");
@@ -429,6 +432,7 @@
     else if (!circleBlocked(nx, e.y, e.r)) { e.x = nx; }
     else if (!circleBlocked(e.x, ny, e.r)) { e.y = ny; }
     if (Math.abs(dx) > 0.05) e.face = dx < 0 ? -1 : 1;
+    if (d > 0.05) { e.faceX = dx / d; e.faceY = dy / d; }
   }
   function circleBlocked(x, y, r) {
     const x0 = Math.floor(x - r), x1 = Math.floor(x + r), y0 = Math.floor(y - r), y1 = Math.floor(y + r);
@@ -446,16 +450,47 @@
     state: "title", stage: 1, time: 0,
     player: null, followers: [], enemies: [], civs: [],
     order: "FOLLOW", path: [],
-    particles: [], floats: [], rings: [],
+    particles: [], floats: [], rings: [], bolts: [], slashes: [], attackCd: 0, attackHeld: false,
     stats: null,
     cam: { x: 0, y: 0 }, shake: 0,
     pulseCd: 0, dashCd: 0, dashT: 0,
     civSpawnT: 0, toastT: 0,
     keys: {},
+    stick: { active: false, id: null, x: 0, y: 0 },
     view: { w: 0, h: 0, tile: 40, dpr: 1 },
   };
 
-  function newStats() { return { converted: 0, flipped: 0, peakSquad: 0, sectors: 0, lost: 0, pulses: 0 }; }
+  function newStats() { return { converted: 0, flipped: 0, peakSquad: 0, sectors: 0, lost: 0, pulses: 0, attacks: 0 }; }
+
+  // Character classes built on Michael's sprite. spd/hp are multipliers & base morale.
+  const CLASSES = {
+    trooper:   { name: "Trooper",   spd: 1.0,  hp: 3, scale: 1.0,  weight: 1.0 },
+    scout:     { name: "Scout",     spd: 1.38, hp: 2, scale: 0.8,  weight: 0.8 },
+    brute:     { name: "Brute",     spd: 0.76, hp: 7, scale: 1.24, weight: 1.8 },
+    blaster:   { name: "Blaster",   spd: 0.95, hp: 2.5, scale: 0.95, weight: 0.9 },
+    recruiter: { name: "Recruiter", spd: 1.0,  hp: 3, scale: 0.95, weight: 0.9 },
+  };
+  const CLASS_KEYS = Object.keys(CLASSES);
+  const CIV_LOOKS = ["none", "hat", "pack", "scarf", "cap"];
+  const CIV_TINTS = ["#f4f6ff", "#ffe9a8", "#cfe8ff", "#ffd6ec", "#d9ffd0"];
+
+  function rollClass(allowRecruiter = true) {
+    const r = Math.random();
+    if (r < 0.40) return "trooper";
+    if (r < 0.60) return "scout";
+    if (r < 0.75) return "brute";
+    if (r < 0.90 || !allowRecruiter) return "blaster";
+    return "recruiter";
+  }
+
+  function applyClass(u, cls) {
+    u.cls = cls || "trooper";
+    const C = CLASSES[u.cls];
+    const wasFull = u.hp >= u.maxHp;
+    u.maxHp = C.hp; if (wasFull || u.hp > u.maxHp) u.hp = u.maxHp;
+    u.fireT = rand(0.3, 1.2);
+    return u;
+  }
 
   function makeUnit(kind, x, y) {
     return {
@@ -464,26 +499,33 @@
       wanderT: 0, tx: x + 0.5, ty: y + 0.5,
       convP: 0, convE: 0, fightT: 0, stun: 0, hit: 0, kx: 0, ky: 0,
       bob: rand(0, 6.28), slot: 0, dead: false, cmd: false, target: null,
+      cls: "trooper", look: "none", tint: 0,
+      // walk animation
+      lx: x + 0.5, ly: y + 0.5, phase: rand(0, 6.28), moveAmt: 0, hop: 0, tilt: 0, faceX: 1, faceY: 0,
     };
   }
 
   function startStage(stage) {
     G.stage = stage;
     generateMap(stage);
-    G.followers = []; G.enemies = []; G.civs = []; G.particles = []; G.floats = []; G.rings = [];
+    G.followers = []; G.enemies = []; G.civs = []; G.particles = []; G.floats = []; G.rings = []; G.bolts = []; G.slashes = [];
     G.order = "FOLLOW"; G.path = []; G.time = 0; G.pulseCd = 0; G.dashCd = 0; G.dashT = 0;
     G.stats = newStats(); G.civSpawnT = 8;
 
     // player spawns on open tile in Outpost-ish lower area, far from beacons of others
     const ps = randomOpenTile((x, y) => map.sector[key(x, y)] === 4 && map.beacons.every(b => dist(x, y, b.x, b.y) > 5));
-    G.player = { x: ps.x + 0.5, y: ps.y + 0.5, r: 0.32, face: 1, hp: 100, maxHp: 100, lastHit: -99, moving: false, stepT: 0, convTarget: null, invuln: 0 };
+    G.player = { x: ps.x + 0.5, y: ps.y + 0.5, r: 0.32, face: 1, hp: 100, maxHp: 100, lastHit: -99, moving: false, stepT: 0, convTarget: null, invuln: 0,
+      lx: ps.x + 0.5, ly: ps.y + 0.5, phase: 0, moveAmt: 0, hop: 0, tilt: 0, faceX: 1, faceY: 0, recoil: 0 };
+    G.bolts = []; G.attackCd = 0; G.slashes = [];
     G.cam.x = G.player.x; G.cam.y = G.player.y;
 
     // civilians
     const civN = 26;
     for (let i = 0; i < civN; i++) {
       const t = randomOpenTile((x, y) => dist(x + 0.5, y + 0.5, G.player.x, G.player.y) > 4);
-      G.civs.push(makeUnit("civ", t.x, t.y));
+      const c = makeUnit("civ", t.x, t.y);
+      c.cls = rollClass(); c.look = CIV_LOOKS[irand(0, CIV_LOOKS.length - 1)]; c.tint = irand(0, CIV_TINTS.length - 1);
+      G.civs.push(c);
     }
     // enemy squads
     const squads = 2 + Math.min(stage, 4);
@@ -496,18 +538,21 @@
       for (let i = 0; i < per; i++) {
         const t = randomOpenTile((x, y) => dist(x, y, b.x, b.y) < 7 && dist(x + 0.5, y + 0.5, G.player.x, G.player.y) > 16);
         const e = makeUnit("enemy", t.x, t.y);
+        // guarantee variety: cycle through classes within each squad
+        applyClass(e, i === 0 ? "trooper" : i === 1 ? "scout" : i === 2 ? (s === 0 ? "blaster" : "brute") : i === 3 ? (s === 0 ? "brute" : "blaster") : rollClass(false));
         e.squad = s; e.home = { x: b.x, y: b.y };
         G.enemies.push(e);
       }
       if (s < commanders) {
         const t = randomOpenTile((x, y) => dist(x, y, b.x, b.y) < 5 && dist(x + 0.5, y + 0.5, G.player.x, G.player.y) > 16);
         const c = makeUnit("enemy", t.x, t.y);
-        c.cmd = true; c.hp = c.maxHp = 9 + stage; c.r = 0.4; c.squad = s; c.home = { x: b.x, y: b.y };
+        c.cmd = true; c.cls = "brute"; c.hp = c.maxHp = 9 + stage; c.r = 0.4; c.squad = s; c.home = { x: b.x, y: b.y };
         G.enemies.push(c);
       }
     }
     // start with two loyal followers
-    for (let i = 0; i < 2; i++) addFollower(G.player.x + (i ? 1 : -1), G.player.y + 1, true);
+    addFollower(G.player.x - 1, G.player.y + 1, true, "trooper");
+    addFollower(G.player.x + 1, G.player.y + 1, true, "scout");
 
     G.state = "playing";
     ui.title.classList.add("hidden"); ui.end.classList.add("hidden"); ui.hud.classList.remove("hidden");
@@ -515,12 +560,12 @@
     updateHud();
   }
 
-  function addFollower(x, y, silent) {
+  function addFollower(x, y, silent, cls) {
     const t = nearestOpen(Math.floor(x), Math.floor(y));
     const f = makeUnit("follower", t.x, t.y);
     f.x = clamp(x, 0.5, MAP - 0.5); f.y = clamp(y, 0.5, MAP - 0.5);
     if (circleBlocked(f.x, f.y, f.r)) { f.x = t.x + 0.5; f.y = t.y + 0.5; }
-    f.hp = f.maxHp = 3;
+    applyClass(f, cls || "trooper");
     G.followers.push(f);
     G.stats.peakSquad = Math.max(G.stats.peakSquad, G.followers.length);
     return f;
@@ -581,20 +626,139 @@
     G.dashT = 1.4; G.dashCd = 5; Sound.dash();
   }
 
+  // ---------------------------------------------------------------- attack
+  const ATTACK_CD = 0.4;
+  function spawnBolt(x, y, dx, dy, side, dmg, speed, range, big) {
+    const l = Math.hypot(dx, dy) || 1;
+    G.bolts.push({ x, y, px: x, py: y, vx: dx / l * speed, vy: dy / l * speed, side, dmg, life: range / speed, big: !!big });
+  }
+  function slashFx(x, y, ang, color) { G.slashes.push({ x, y, ang, color, life: 0.18, max: 0.18 }); }
+
+  function doAttack() {
+    if (G.state !== "playing" || G.attackCd > 0) return;
+    G.attackCd = ATTACK_CD;
+    G.stats.attacks = (G.stats.attacks || 0) + 1;
+    const p = G.player;
+    let dx = p.faceX || p.face || 1, dy = p.faceY || 0;
+    // auto-aim at nearest enemy within range (prefer ones roughly in front)
+    let best = null, bs = Infinity;
+    for (const e of G.enemies) {
+      const d = dist(e.x, e.y, p.x, p.y);
+      if (d > 7.5) continue;
+      const dot = ((e.x - p.x) * dx + (e.y - p.y) * dy) / (d || 1);
+      const score = d + (dot < -0.2 ? 3 : 0);
+      if (score < bs) { bs = score; best = e; }
+    }
+    if (best) {
+      dx = best.x - p.x; dy = best.y - p.y;
+      const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+      if (Math.abs(dx) > 0.05) p.face = dx < 0 ? -1 : 1;
+      p.faceX = dx; p.faceY = dy;
+    }
+    spawnBolt(p.x + dx * 0.4, p.y + dy * 0.4 - 0.1, dx, dy, "player", 1.3, 13, 7.5, true);
+    slashFx(p.x + dx * 0.7, p.y + dy * 0.7, Math.atan2(dy, dx), COL.player);
+    burst(p.x + dx * 0.6, p.y + dy * 0.6 - 0.1, "#bff6ff", 5, 3);
+    p.recoil = 0.12;
+    Sound.attack();
+  }
+
+  function updateBolts(dt) {
+    const p = G.player;
+    for (const b of G.bolts) {
+      b.px = b.x; b.py = b.y;
+      const steps = 3;
+      for (let i = 0; i < steps && !b.dead; i++) {
+        b.x += b.vx * dt / steps; b.y += b.vy * dt / steps;
+        if (isWall(Math.floor(b.x), Math.floor(b.y))) { b.dead = true; burst(b.x, b.y, "#cfd6ea", 4, 2); break; }
+        if (b.side === "player") {
+          for (const e of G.enemies) {
+            if (e.dead) continue;
+            if (dist(e.x, e.y, b.x, b.y) < (e.cmd ? 0.6 : 0.5) + (b.big ? 0.1 : 0)) {
+              b.dead = true;
+              e.hp -= b.dmg * (e.cls === "brute" && !e.cmd ? 0.8 : 1);
+              e.hit = 0.2;
+              const l = Math.hypot(b.vx, b.vy) || 1;
+              const kb = (b.big ? 3.2 : 2.0) / (CLASSES[e.cls] ? CLASSES[e.cls].weight : 1);
+              e.kx += b.vx / l * kb; e.ky += b.vy / l * kb;
+              if (b.big) e.stun = Math.max(e.stun, 0.25);
+              burst(b.x, b.y, "#fff3a0", 7, 3);
+              floatText(e.x, e.y - 0.7, "-" + b.dmg.toFixed(1), "#ffe08a", 12);
+              Sound.hit();
+              break;
+            }
+          }
+        } else {
+          let hitU = null;
+          for (const f of G.followers) if (dist(f.x, f.y, b.x, b.y) < 0.5) { hitU = f; break; }
+          if (hitU) {
+            b.dead = true; hitU.hp -= b.dmg; burst(b.x, b.y, "#ffb0b8", 6, 2.5);
+          } else if (dist(p.x, p.y, b.x, b.y) < 0.5) {
+            b.dead = true; p.hp -= 3.5; p.lastHit = G.time; Sound.hurt(); burst(b.x, b.y, "#ff6070", 6, 2.5);
+          }
+        }
+      }
+      b.life -= dt;
+      if (b.life <= 0) b.dead = true;
+    }
+    G.bolts = G.bolts.filter(b => !b.dead);
+    for (const s of G.slashes) s.life -= dt;
+    G.slashes = G.slashes.filter(s => s.life > 0);
+  }
+
+  // blasters fire from mid-range; recruiters convert faster and heal nearby allies
+  function unitFire(u, side, dt) {
+    if (u.cls !== "blaster" || u.stun > 0) return;
+    u.fireT -= dt;
+    if (u.fireT > 0) return;
+    const targets = side === "player" ? G.enemies : [...G.followers, G.player];
+    let best = null, bd = 5.2;
+    for (const t of targets) { const d = dist(t.x, t.y, u.x, u.y); if (d < bd && d > 1.1) { bd = d; best = t; } }
+    if (!best) return;
+    u.fireT = side === "player" ? 1.3 : 1.7;
+    spawnBolt(u.x, u.y - 0.1, best.x - u.x, best.y - u.y, side, side === "player" ? 0.8 : 0.6, 10, 6, false);
+    if (Math.abs(best.x - u.x) > 0.05) u.face = best.x < u.x ? -1 : 1;
+    burst(u.x, u.y - 0.1, side === "player" ? "#bfffb0" : "#ffb0b8", 3, 2);
+  }
+
+  function recruitersAndHeals(dt) {
+    for (const f of G.followers) {
+      if (f.cls !== "recruiter") continue;
+      for (const c of G.civs) if (!c.dead && dist(c.x, c.y, f.x, f.y) < 2.0) {
+        c.convP += dt / 1.1;
+        if (c.convP >= 1) convertCiv(c, "player");
+      }
+      for (const o of G.followers) if (o !== f && o.hp < o.maxHp && dist(o.x, o.y, f.x, f.y) < 2.5 && !G.enemies.some(e => dist(e.x, e.y, o.x, o.y) < 1.3)) {
+        o.hp = Math.min(o.maxHp, o.hp + 0.6 * dt);
+        if (Math.random() < dt * 1.5) G.particles.push({ x: o.x + rand(-0.2, 0.2), y: o.y - 0.3, vx: 0, vy: -0.8, life: 0.6, max: 0.6, color: "#9dffcf", size: 3 });
+      }
+    }
+    G.civs = G.civs.filter(c => !c.dead);
+    for (const e of G.enemies) {
+      if (e.cls !== "recruiter" || e.cmd) continue;
+      for (const c of G.civs) if (!c.dead && dist(c.x, c.y, e.x, e.y) < 2.0) {
+        c.convE += dt / 1.6;
+        if (c.convE >= 1) convertCiv(c, "enemy");
+      }
+    }
+    G.civs = G.civs.filter(c => !c.dead);
+  }
+
   // ---------------------------------------------------------------- conversion
   function convertCiv(c, side) {
     if (c.dead) return;
     c.dead = true;
     if (side === "player") {
-      addFollower(c.x, c.y);
+      const nf = addFollower(c.x, c.y, false, c.cls);
       G.stats.converted++;
-      floatText(c.x, c.y - 0.6, "+1", COL.follower, 20);
+      floatText(c.x, c.y - 0.6, c.cls && c.cls !== "trooper" ? "+1 " + CLASSES[c.cls].name : "+1", COL.follower, 18);
+      void nf;
       burst(c.x, c.y, COL.follower, 14, 3);
       ring(c.x, c.y, COL.follower, 1.2, 0.5);
       Sound.convert();
     } else if (G.enemies.length < enemyCap()) {
       const e = makeUnit("enemy", Math.floor(c.x), Math.floor(c.y));
       e.x = c.x; e.y = c.y; e.squad = -1; e.home = { x: Math.floor(c.x), y: Math.floor(c.y) };
+      applyClass(e, c.cls);
       G.enemies.push(e);
       floatText(c.x, c.y - 0.6, "Red +1", COL.enemy, 14);
       burst(c.x, c.y, COL.enemy, 10, 2.5);
@@ -616,7 +780,7 @@
       const foes = G.enemies.filter(o => !o.dead && dist(o.x, o.y, e.x, e.y) < 3).length;
       const chance = e.cmd ? 0.0 : clamp(0.3 + 0.15 * (allies - foes), 0.15, 0.85);
       if (Math.random() < chance) {
-        addFollower(e.x, e.y);
+        addFollower(e.x, e.y, false, e.cls);
         G.stats.flipped++;
         floatText(e.x, e.y - 0.6, "Flipped!", COL.follower, 16);
         burst(e.x, e.y, COL.follower, 16, 3);
@@ -646,7 +810,16 @@
     if (G.dashT > 0) G.dashT -= dt;
     if (G.dashCd > 0) G.dashCd -= dt;
     if (G.pulseCd > 0) G.pulseCd -= dt;
-    const speed = 4.6 * (G.dashT > 0 ? 1.8 : 1);
+    if (G.attackCd > 0) G.attackCd -= dt;
+    if (p.recoil > 0) p.recoil -= dt;
+    if (G.attackHeld && G.attackCd <= 0) doAttack();
+    let analog = 1;
+    const ST = G.stick;
+    if (!mx && !my && ST.active && Math.hypot(ST.x, ST.y) > 0.12) {
+      mx = ST.x; my = ST.y;
+      analog = 0.35 + 0.65 * Math.min(1, Math.hypot(ST.x, ST.y)); // gentle slow walk on small deflections
+    }
+    const speed = 4.6 * (G.dashT > 0 ? 1.8 : 1) * analog;
     let moved = false;
     if (mx || my) {
       G.path = [];
@@ -706,7 +879,9 @@
       G.civSpawnT = 6;
       if (G.civs.length < 22) {
         const t = randomOpenTile((x, y) => dist(x, y, p.x, p.y) > 8);
-        G.civs.push(makeUnit("civ", t.x, t.y));
+        const c = makeUnit("civ", t.x, t.y);
+        c.cls = rollClass(); c.look = CIV_LOOKS[irand(0, CIV_LOOKS.length - 1)]; c.tint = irand(0, CIV_TINTS.length - 1);
+        G.civs.push(c);
       }
     }
 
@@ -716,6 +891,12 @@
     resolveEnemyDeaths();
     updateSectors(dt);
     separate();
+    for (const f of G.followers) unitFire(f, "player", dt);
+    for (const e of G.enemies) unitFire(e, "enemy", dt);
+    recruitersAndHeals(dt);
+    updateBolts(dt);
+    resolveEnemyDeaths();
+    updateWalkCycles(dt);
 
     // --- player damage from nearby enemies
     let touching = 0, closeEnemy = false;
@@ -792,13 +973,14 @@
       for (const e of G.enemies) { const d = dist(e.x, e.y, f.x, f.y); if (d < fd) { fd = d; foe = e; } }
       if (foe) {
         f.fighting = true;
-        if (fd > 0.8) steerTo(f, foe.x, foe.y, dt, 4.2);
+        if (f.cls === "blaster" && fd < 2.6 && fd > 0) steerTo(f, f.x - (foe.x - f.x), f.y - (foe.y - f.y), dt, 3.2);
+        else if (fd > (f.cls === "blaster" ? 3.8 : 0.8)) steerTo(f, foe.x, foe.y, dt, 4.2 * CLASSES[f.cls].spd);
         f.path = null;
         return;
       }
       f.fighting = false;
 
-      let tx, ty, speed = 4.4;
+      let tx, ty, speed = 4.4 * CLASSES[f.cls].spd;
       if (G.order === "FOLLOW") {
         const s = formationSlot(i, n);
         tx = p.x + s.x; ty = p.y + s.y;
@@ -811,6 +993,7 @@
         for (const c of G.civs) { const d = dist(c.x, c.y, f.x, f.y); if (d < bd) { bd = d; best = c; } }
         let foe2 = null, fd2 = 12;
         for (const e of G.enemies) { const d = dist(e.x, e.y, f.x, f.y); if (d < fd2) { fd2 = d; foe2 = e; } }
+        if (f.cls === "scout") { bd = 20; fd2 = 16; } // scouts range farther
         if (foe2 && (!best || fd2 < bd + 2)) { tx = foe2.x; ty = foe2.y; }
         else if (best) { tx = best.x; ty = best.y; }
         else { const s = formationSlot(i, n); tx = p.x + s.x * 2; ty = p.y + s.y * 2; }
@@ -826,7 +1009,7 @@
       // hunt civilians: convert by proximity
       if (G.order === "HUNT") {
         for (const c of G.civs) if (!c.dead && dist(c.x, c.y, f.x, f.y) < 1.3) {
-          c.convP += dt / 1.0;
+          c.convP += dt / (f.cls === "recruiter" ? 0.55 : 1.0);
           if (c.convP >= 1) convertCiv(c, "player");
         }
       }
@@ -852,12 +1035,17 @@
         e.kx *= 0.85; e.ky *= 0.85; if (Math.abs(e.kx) < 0.05) e.kx = 0; if (Math.abs(e.ky) < 0.05) e.ky = 0;
       }
       if (e.stun > 0) { e.stun -= dt; continue; }
-      const speed = (e.cmd ? 2.6 : 3.0) + G.stage * 0.08;
+      const speed = ((e.cmd ? 2.6 : 3.0) + G.stage * 0.08) * (e.cmd ? 1 : CLASSES[e.cls].spd);
 
       // fight nearby followers
       let foe = null, fd = e.fighting ? 5 : 3.2;
       for (const f of G.followers) { const d = dist(f.x, f.y, e.x, e.y); if (d < fd) { fd = d; foe = f; } }
-      if (foe) { e.fighting = true; if (fd > 0.8) steerTo(e, foe.x, foe.y, dt, speed + 0.6); e.path = null; continue; }
+      if (foe) {
+        e.fighting = true;
+        if (e.cls === "blaster" && !e.cmd && fd < 2.6) steerTo(e, e.x - (foe.x - e.x), e.y - (foe.y - e.y), dt, 2.8);
+        else if (fd > (e.cls === "blaster" && !e.cmd ? 3.8 : 0.8)) steerTo(e, foe.x, foe.y, dt, speed + 0.6);
+        e.path = null; continue;
+      }
       e.fighting = false;
 
       // chase player if close
@@ -908,15 +1096,18 @@
           const foes = G.enemies.filter(o => dist(o.x, o.y, e.x, e.y) < 2.5).length;
           const fAdv = 1 + 0.25 * Math.max(0, allies - foes);
           const eAdv = 1 + 0.25 * Math.max(0, foes - allies);
-          e.hp -= 1.1 * fAdv * dt * (f.stun > 0 ? 0.3 : 1);
-          f.hp -= (e.cmd ? 1.0 : 0.75) * eAdv * dt * (e.stun > 0 ? 0.2 : 1);
+          const fMul = f.cls === "brute" ? 1.45 : f.cls === "scout" ? 0.9 : f.cls === "blaster" ? 0.6 : 1;
+          const eMul = e.cls === "brute" ? 1.4 : e.cls === "scout" ? 0.9 : e.cls === "blaster" ? 0.6 : 1;
+          e.hp -= 1.1 * fAdv * fMul * dt * (f.stun > 0 ? 0.3 : 1);
+          f.hp -= (e.cmd ? 1.0 : 0.75) * eAdv * eMul * dt * (e.stun > 0 ? 0.2 : 1);
           e.hit = 0.15;
           clashed = true;
           if (Math.random() < dt * 8) {
             burst((e.x + f.x) / 2, (e.y + f.y) / 2 - 0.2, "#fff3a0", 2, 2.5);
             // knockback
             const nx = (e.x - f.x) / (d || 1), ny = (e.y - f.y) / (d || 1);
-            e.kx += nx * 1.2; e.ky += ny * 1.2; f.kx -= nx * 0.8; f.ky -= ny * 0.8;
+            const fkb = f.cls === "brute" ? 2.2 : 1, ekb = e.cls === "brute" ? 2.2 : 1;
+            e.kx += nx * 1.2 * fkb; e.ky += ny * 1.2 * fkb; f.kx -= nx * 0.8 * ekb; f.ky -= ny * 0.8 * ekb;
           }
         }
       }
@@ -932,6 +1123,7 @@
         if (Math.random() < 0.35) {
           const e = makeUnit("enemy", Math.floor(f.x), Math.floor(f.y));
           e.x = f.x; e.y = f.y; e.squad = -1; e.home = { x: Math.floor(f.x), y: Math.floor(f.y) };
+          applyClass(e, f.cls);
           G.enemies.push(e);
           floatText(f.x, f.y - 0.6, "Turned!", COL.enemy, 14);
         } else floatText(f.x, f.y - 0.6, "Lost", "#dddddd", 13);
@@ -1013,7 +1205,7 @@
         if (b.recruitT <= 0) {
           b.recruitT = 14;
           if (G.followers.length < 40) {
-            addFollower(bx + rand(-1, 1), by + 1.2);
+            addFollower(bx + rand(-1, 1), by + 1.2, false, rollClass());
             floatText(bx, by - 1, "Recruit +1", COL.follower, 15);
             burst(bx, by, COL.follower, 10, 2);
             Sound.recruit();
@@ -1026,7 +1218,7 @@
           b.recruitT = 30;
           if (G.enemies.length < enemyCap() - 4) {
             const t = nearestOpen(b.x + 1, b.y + 1);
-            const e = makeUnit("enemy", t.x, t.y); e.squad = -1; e.home = { x: b.x, y: b.y };
+            const e = makeUnit("enemy", t.x, t.y); e.squad = -1; e.home = { x: b.x, y: b.y }; applyClass(e, rollClass(false));
             G.enemies.push(e);
           }
         }
@@ -1038,6 +1230,26 @@
   function setSectorOwner(sector, owner) {
     for (let k = 0; k < MAP * MAP; k++) if (map.sector[k] === sector) map.owner[k] = owner;
     mmDirty = true;
+  }
+
+  // ---------------------------------------------------------------- walk animation
+  function animUnit(u, dt, rate) {
+    const d = dist(u.x, u.y, u.lx ?? u.x, u.ly ?? u.y);
+    u.lx = u.x; u.ly = u.y;
+    const moving = d > 0.002 && d < 3; // ignore teleports
+    const target = moving ? 1 : 0;
+    u.moveAmt = lerp(u.moveAmt || 0, target, 1 - Math.pow(moving ? 0.0001 : 0.0005, dt));
+    if (moving) u.phase = (u.phase || 0) + dt * rate * (0.8 + Math.min(1.5, d / dt / 4));
+    const amp = u.moveAmt;
+    u.hop = Math.abs(Math.sin(u.phase || 0)) * amp;          // 0..1 rhythmic hop
+    const t = Math.sin(u.phase || 0) * 0.16 * amp;             // side-to-side tilt (radians)
+    u.tilt = moving ? t : lerp(u.tilt || 0, 0, 1 - Math.pow(0.0001, dt));
+  }
+  function updateWalkCycles(dt) {
+    animUnit(G.player, dt, 11);
+    for (const f of G.followers) animUnit(f, dt, f.cls === "scout" ? 14 : f.cls === "brute" ? 8 : 11);
+    for (const e of G.enemies) animUnit(e, dt, e.cls === "scout" ? 14 : e.cls === "brute" ? 8 : 11);
+    for (const c of G.civs) animUnit(c, dt, 9);
   }
 
   // ---------------------------------------------------------------- end screens
@@ -1083,6 +1295,7 @@
     ui.orderSub.textContent = G.order;
     setCd(ui.btnPulse, G.pulseCd / pulseCooldownMax());
     setCd(ui.btnDash, G.dashCd / 5);
+    if (ui.btnAttack) setCd(ui.btnAttack, G.attackCd / ATTACK_CD);
   }
   function setCd(btn, frac) {
     frac = clamp(frac, 0, 1);
@@ -1181,6 +1394,8 @@
       drawUnit(u, X, Y, tile);
     }
 
+    drawBolts(X, Y, tile);
+
     // conversion ring on player target
     const ct = G.player.convTarget;
     if (ct && !ct.dead && G.state === "playing") {
@@ -1265,29 +1480,119 @@
     ctx.fillStyle = col; ctx.fillText(label, bx, by + tile * 0.7);
   }
 
+  // class accent colours
+  const ACCENT = { scout: "#ffe14d", brute: "#c9d2e8", blaster: "#ff9a3c", recruiter: "#7dffcf" };
+
+  function drawAccents(u, wid, hgt, tile) {
+    // local coords: feet at (0, 0), head top around -hgt*0.95
+    const cls = u.cls || "trooper";
+    const top = -hgt * 0.95;
+    if (u.kind === "civ") {
+      const look = u.look || "none";
+      if (look === "hat") {
+        ctx.fillStyle = "#8a5a2b";
+        ctx.fillRect(-wid * 0.42, top - hgt * 0.04, wid * 0.84, hgt * 0.06);
+        ctx.fillRect(-wid * 0.26, top - hgt * 0.2, wid * 0.52, hgt * 0.18);
+      } else if (look === "cap") {
+        ctx.fillStyle = "#3b6fd8";
+        ctx.fillRect(-wid * 0.3, top - hgt * 0.08, wid * 0.6, hgt * 0.1);
+        ctx.fillRect(wid * 0.2, top - hgt * 0.02, wid * 0.28, hgt * 0.05);
+      } else if (look === "pack") {
+        ctx.fillStyle = "#a0663a";
+        ctx.fillRect(-wid * 0.5, -hgt * 0.62, wid * 0.2, hgt * 0.3);
+      } else if (look === "scarf") {
+        ctx.fillStyle = "#e0455a";
+        ctx.fillRect(-wid * 0.3, -hgt * 0.66, wid * 0.6, hgt * 0.08);
+        ctx.fillRect(wid * 0.14, -hgt * 0.6, wid * 0.1, hgt * 0.22);
+      }
+      // small class hint badge above head
+      if (cls !== "trooper") {
+        ctx.fillStyle = ACCENT[cls];
+        ctx.beginPath(); ctx.arc(0, top - hgt * 0.3, Math.max(2, tile * 0.06), 0, Math.PI * 2); ctx.fill();
+      }
+      return;
+    }
+    if (cls === "scout") {
+      // headband / visor with a fluttering tail
+      ctx.fillStyle = ACCENT.scout;
+      ctx.fillRect(-wid * 0.31, top + hgt * 0.1, wid * 0.62, hgt * 0.07);
+      const fl = Math.sin(performance.now() / 90 + (u.bob || 0)) * hgt * 0.04;
+      ctx.beginPath(); ctx.moveTo(-wid * 0.3, top + hgt * 0.1); ctx.lineTo(-wid * 0.58, top + hgt * 0.06 + fl); ctx.lineTo(-wid * 0.52, top + hgt * 0.2 + fl); ctx.lineTo(-wid * 0.3, top + hgt * 0.17); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,.85)";
+      ctx.fillRect(-wid * 0.2, top + hgt * 0.115, wid * 0.4, hgt * 0.025);
+    } else if (cls === "brute") {
+      // beefy pauldrons + shield plate
+      ctx.fillStyle = "#8d99b8";
+      ctx.beginPath(); ctx.ellipse(-wid * 0.36, -hgt * 0.6, wid * 0.2, hgt * 0.11, -0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(wid * 0.36, -hgt * 0.6, wid * 0.2, hgt * 0.11, 0.3, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#d7def0";
+      ctx.fillRect(-wid * 0.2, -hgt * 0.52, wid * 0.4, hgt * 0.2);
+      ctx.strokeStyle = "#5d6780"; ctx.lineWidth = 1.5; ctx.strokeRect(-wid * 0.2, -hgt * 0.52, wid * 0.4, hgt * 0.2);
+    } else if (cls === "blaster") {
+      // glowing visor + arm cannon
+      ctx.save();
+      ctx.shadowColor = "#ffb347"; ctx.shadowBlur = 8;
+      ctx.fillStyle = "#ffd27a";
+      ctx.fillRect(-wid * 0.24, top + hgt * 0.12, wid * 0.48, hgt * 0.06);
+      ctx.restore();
+      ctx.fillStyle = "#6b7288";
+      ctx.fillRect(wid * 0.36, -hgt * 0.5, wid * 0.3, hgt * 0.12);
+      ctx.fillStyle = ACCENT.blaster;
+      ctx.fillRect(wid * 0.6, -hgt * 0.49, wid * 0.08, hgt * 0.1);
+    } else if (cls === "recruiter") {
+      // star / aura halo
+      const hy = top - hgt * 0.14;
+      const pulse = 0.8 + 0.2 * Math.sin(performance.now() / 200 + (u.bob || 0));
+      ctx.save();
+      ctx.strokeStyle = "rgba(125,255,207," + (0.7 * pulse) + ")"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(0, hy, wid * 0.36, hgt * 0.07, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = ACCENT.recruiter;
+      ctx.shadowColor = ACCENT.recruiter; ctx.shadowBlur = 8;
+      const R = Math.max(3, tile * 0.09) * pulse;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? R * 0.45 : R;
+        ctx.lineTo(Math.cos(a) * rr, hy - hgt * 0.12 + Math.sin(a) * rr);
+      }
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  }
+
   function drawUnit(u, X, Y, tile) {
     const kind = u.kind === "enemy" && u.cmd ? "commander" : u.kind;
-    const spr = Sprites.variants[kind] || Sprites.variants.civ;
-    const scale = u.kind === "player" ? 1.0 : u.cmd ? 1.05 : 0.82;
+    let spr = Sprites.variants[kind] || Sprites.variants.civ;
+    if (u.kind === "civ" && u.tint) spr = Sprites.civTints[u.tint] || spr;
+    const clsScale = u.kind === "civ" ? 1 : (CLASSES[u.cls] ? CLASSES[u.cls].scale : 1);
+    const scale = (u.kind === "player" ? 1.0 : u.cmd ? 1.2 : 0.82) * (u.kind === "player" ? 1 : clsScale);
     const hgt = tile * 0.95 * scale, wid = hgt * spr.width / spr.height;
-    const bob = Math.sin(performance.now() / 180 + (u.bob || 0)) * tile * 0.03;
-    const px = X(u.x), py = Y(u.y) + bob;
-    // shadow
-    ctx.fillStyle = "rgba(0,0,0,.35)";
-    ctx.beginPath(); ctx.ellipse(px, Y(u.y) + tile * 0.36, wid * 0.32, tile * 0.1, 0, 0, Math.PI * 2); ctx.fill();
-    // glow for player
+    const hop = (u.hop || 0) * tile * (u.cls === "scout" ? 0.2 : 0.15);
+    const tilt = u.tilt || 0;
+    const px = X(u.x);
+    const feet = Y(u.y) + tile * 0.36;
+    // shadow shrinks as the character hops
+    const shScale = 1 - 0.3 * (u.hop || 0);
+    ctx.fillStyle = "rgba(0,0,0," + (0.35 - 0.12 * (u.hop || 0)) + ")";
+    ctx.beginPath(); ctx.ellipse(px, feet, wid * 0.32 * shScale, tile * 0.1 * shScale, 0, 0, Math.PI * 2); ctx.fill();
+
+    ctx.save();
+    ctx.translate(px + (u.recoil > 0 && u.kind === "player" ? -(u.faceX || 1) * tile * 0.06 : 0), feet - hop);
+    ctx.rotate(tilt);
+    const top = -hgt * 0.98;
     if (u.kind === "player") {
       ctx.save();
       ctx.shadowColor = COL.player; ctx.shadowBlur = 16;
-      ctx.drawImage(spr, px - wid / 2, py - hgt * 0.62, wid, hgt);
+      ctx.drawImage(spr, -wid / 2, top, wid, hgt);
       ctx.restore();
-      if (G.dashT > 0) { ctx.strokeStyle = "rgba(63,227,255,.6)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, Y(u.y), tile * 0.55, 0, Math.PI * 2); ctx.stroke(); }
     } else {
-      ctx.save();
-      if (u.face === -1) { ctx.translate(px, 0); ctx.scale(-1, 1); ctx.drawImage(spr, -wid / 2, py - hgt * 0.62, wid, hgt); }
-      else ctx.drawImage(spr, px - wid / 2, py - hgt * 0.62, wid, hgt);
-      ctx.restore();
+      if (u.face === -1) ctx.scale(-1, 1);
+      ctx.drawImage(spr, -wid / 2, top, wid, hgt);
     }
+    if (u.kind !== "player") drawAccents(u, wid, hgt, tile);
+    ctx.restore();
+
+    const py = feet - hgt * 0.5 - hop;
+    if (u.kind === "player" && G.dashT > 0) { ctx.strokeStyle = "rgba(63,227,255,.6)"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(px, Y(u.y), tile * 0.55, 0, Math.PI * 2); ctx.stroke(); }
     if (u.hit > 0) {
       ctx.globalAlpha = 0.6; ctx.fillStyle = "#fff";
       ctx.beginPath(); ctx.arc(px, py, tile * 0.35, 0, Math.PI * 2); ctx.fill();
@@ -1295,18 +1600,19 @@
     }
     if (u.stun > 0) {
       ctx.fillStyle = "#ffe66b"; ctx.font = "bold " + Math.round(tile * 0.3) + "px sans-serif";
-      ctx.fillText("✦", px + tile * 0.25, py - hgt * 0.6);
+      ctx.fillText("✦", px + tile * 0.25, feet - hgt - hop);
     }
     // morale bars
     if ((u.kind === "follower" || u.kind === "enemy") && u.hp < u.maxHp) {
       const bw = tile * 0.55, bh = 4;
-      ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(px - bw / 2, py - hgt * 0.72, bw, bh);
+      const by = feet - hgt - hop - 6 - (u.cls === "recruiter" ? tile * 0.18 : 0) - (u.cmd ? tile * 0.2 : 0);
+      ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(px - bw / 2, by, bw, bh);
       ctx.fillStyle = u.kind === "follower" ? COL.follower : COL.enemy;
-      ctx.fillRect(px - bw / 2, py - hgt * 0.72, bw * clamp(u.hp / u.maxHp, 0, 1), bh);
+      ctx.fillRect(px - bw / 2, by, bw * clamp(u.hp / u.maxHp, 0, 1), bh);
     }
     if (u.cmd) {
       // crown
-      const cy0 = py - hgt * 0.66, cw = tile * 0.42;
+      const cy0 = feet - hgt - hop - tile * 0.02, cw = tile * 0.42;
       ctx.fillStyle = "#ffd35a";
       ctx.beginPath();
       ctx.moveTo(px - cw / 2, cy0); ctx.lineTo(px - cw / 2, cy0 - cw * 0.5); ctx.lineTo(px - cw / 4, cy0 - cw * 0.2);
@@ -1318,6 +1624,31 @@
       ctx.strokeStyle = "rgba(255,77,94,.9)"; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(px, Y(u.y), tile * 0.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * u.convE); ctx.stroke();
     }
+  }
+
+  function drawBolts(X, Y, tile) {
+    for (const b of G.bolts) {
+      const col = b.side === "player" ? (b.big ? "#8ff4ff" : "#b6ff8a") : "#ff7a86";
+      ctx.save();
+      ctx.strokeStyle = col; ctx.lineWidth = b.big ? 5 : 3; ctx.lineCap = "round";
+      ctx.shadowColor = col; ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.moveTo(X(b.x - b.vx * 0.035), Y(b.y - b.vy * 0.035));
+      ctx.lineTo(X(b.x), Y(b.y));
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const s of G.slashes) {
+      const a = clamp(s.life / s.max, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(X(s.x), Y(s.y)); ctx.rotate(s.ang);
+      ctx.strokeStyle = s.color; ctx.lineWidth = 4;
+      ctx.shadowColor = s.color; ctx.shadowBlur = 12;
+      ctx.beginPath(); ctx.arc(0, 0, tile * (0.45 + 0.25 * (1 - a)), -0.9, 0.9); ctx.stroke();
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
   }
 
   // ---------------------------------------------------------------- minimap (buffered)
@@ -1345,7 +1676,7 @@
     mctx.drawImage(mmBase, 0, 0);
     const S = 3;
     const dot = (x, y, c, s = 1) => { mctx.fillStyle = c; mctx.fillRect(x * S - s + 1, y * S - s + 1, S * s, S * s); };
-    for (const c of G.civs) dot(c.x, c.y, "#ffffff");
+    for (const c of G.civs) dot(c.x, c.y, CIV_TINTS[c.tint || 0]);
     for (const f of G.followers) dot(f.x, f.y, COL.follower);
     for (const e of G.enemies) dot(e.x, e.y, COL.enemy, e.cmd ? 2 : 1);
     for (const b of map.beacons) {
@@ -1420,10 +1751,51 @@
     if (e.code === "Space") doPulse();
     else if (e.code === "KeyQ") cycleOrder();
     else if (e.code === "KeyE") doDash();
+    else if (e.code === "KeyF" || e.code === "ShiftLeft" || e.code === "ShiftRight") { G.attackHeld = true; doAttack(); }
     else if (e.code === "KeyM") Sound.toggleMute();
   });
-  window.addEventListener("keyup", (e) => { G.keys[e.code] = false; });
-  window.addEventListener("blur", () => { G.keys = {}; });
+  window.addEventListener("keyup", (e) => { G.keys[e.code] = false; if (e.code === "KeyF" || e.code === "ShiftLeft" || e.code === "ShiftRight") G.attackHeld = false; });
+  window.addEventListener("blur", () => { G.keys = {}; resetStick(); });
+
+  // ---- virtual thumbstick (multi-touch: uses its own pointer id, independent of canvas taps and ability buttons)
+  const stickEl = $("stick"), knobEl = $("knob");
+  function resetStick() {
+    G.stick.active = false; G.stick.id = null; G.stick.x = 0; G.stick.y = 0;
+    stickEl.classList.remove("active");
+    knobEl.style.transform = "translate(0px, 0px)";
+  }
+  function moveStick(e) {
+    const r = stickEl.getBoundingClientRect();
+    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const max = r.width * 0.34;
+    const len = Math.hypot(dx, dy);
+    if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+    G.stick.x = dx / max; G.stick.y = dy / max;
+    knobEl.style.transform = "translate(" + dx.toFixed(1) + "px, " + dy.toFixed(1) + "px)";
+  }
+  stickEl.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); e.stopPropagation();
+    Sound.unlock();
+    if (G.stick.active) return; // ignore extra fingers on the stick
+    G.stick.active = true; G.stick.id = e.pointerId;
+    try { stickEl.setPointerCapture(e.pointerId); } catch (err) {}
+    stickEl.classList.add("active");
+    moveStick(e);
+  });
+  stickEl.addEventListener("pointermove", (e) => {
+    if (!G.stick.active || e.pointerId !== G.stick.id) return;
+    e.preventDefault();
+    moveStick(e);
+  });
+  const endStick = (e) => {
+    if (!G.stick.active || e.pointerId !== G.stick.id) return;
+    try { stickEl.releasePointerCapture(e.pointerId); } catch (err) {}
+    resetStick();
+  };
+  stickEl.addEventListener("pointerup", endStick);
+  stickEl.addEventListener("pointercancel", endStick);
+  stickEl.addEventListener("lostpointercapture", endStick);
+  stickEl.addEventListener("contextmenu", (e) => e.preventDefault());
 
   function bindButton(btn, fn) {
     btn.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); Sound.unlock(); fn(); });
@@ -1431,6 +1803,13 @@
   bindButton(ui.btnPulse, doPulse);
   bindButton(ui.btnOrder, cycleOrder);
   bindButton(ui.btnDash, doDash);
+  ui.btnAttack = $("btnAttack");
+  ui.btnAttack.addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); Sound.unlock(); G.attackHeld = true; doAttack(); });
+  const stopAttack = () => { G.attackHeld = false; };
+  ui.btnAttack.addEventListener("pointerup", stopAttack);
+  ui.btnAttack.addEventListener("pointercancel", stopAttack);
+  ui.btnAttack.addEventListener("pointerleave", stopAttack);
+  window.addEventListener("blur", stopAttack);
   bindButton(ui.mute, () => Sound.toggleMute());
 
   $("playBtn").addEventListener("click", () => { Sound.unlock(); startStage(1); });
@@ -1514,6 +1893,15 @@
       };
     },
     forceWin: () => { if (G.state === "playing") { map.beacons.forEach(b => { b.prog = 100; b.owner = 1; setSectorOwner(b.sector, 1); }); } },
+    anim() {
+      const pick = (u) => ({ hop: +(u.hop || 0).toFixed(3), tilt: +(u.tilt || 0).toFixed(3), moveAmt: +(u.moveAmt || 0).toFixed(3) });
+      return { player: pick(G.player), followers: G.followers.map(pick), enemies: G.enemies.map(pick), civs: G.civs.map(pick) };
+    },
+    classes() {
+      const count = (arr) => arr.reduce((m, u) => { const k = u.cmd ? "commander" : u.cls; m[k] = (m[k] || 0) + 1; return m; }, {});
+      return { followers: count(G.followers), enemies: count(G.enemies), civs: count(G.civs), civLooks: G.civs.reduce((m, c) => { m[c.look] = (m[c.look] || 0) + 1; return m; }, {}) };
+    },
+    bolts: () => G.bolts.length,
     forceLose: () => { if (G.state === "playing") G.player.hp = 0; },
   };
 })();

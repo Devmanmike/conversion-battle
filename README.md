@@ -18,15 +18,30 @@ No build step: plain `index.html`, `style.css`, `game.js` and a local copy of th
 
 | Action | Desktop | Mobile |
 | --- | --- | --- |
-| Move | Click the map or minimap (A* path with waypoint dots), or WASD / Arrow keys | Tap the map or minimap |
+| Move | Drag the bottom-left joystick, click the map or minimap (A* path with waypoint dots), or WASD / Arrow keys | Drag the bottom-left joystick, or tap the map or minimap |
 | Convert Pulse (shockwave that converts nearby civilians and stuns/damages enemies) | Space | Pulse button |
 | Squad Order: cycle FOLLOW / HUNT / HOLD | Q | Order button |
 | Dash (speed burst) | E | Dash button |
+| Attack (energy bolt that auto-aims at the nearest enemy in range; hold to keep firing) | F or Shift, or the Attack button | Attack button |
 | Mute | M or the speaker button | Speaker button |
 
 - **FOLLOW:** the squad stays in formation around you.
 - **HUNT:** followers seek civilians and clash with enemy squads.
 - **HOLD:** followers defend the beacon nearest to you.
+
+## Character classes
+
+All classes are built on Michael's sprite with small accents:
+
+- **Trooper:** balanced.
+- **Scout:** smaller and faster, wears a yellow headband, ranges farther when hunting.
+- **Brute:** bigger and tougher with shoulder plates, hits harder and knocks enemies back further.
+- **Blaster:** glowing visor and arm cannon; fires bolts from mid-range and keeps its distance.
+- **Recruiter:** star halo; converts nearby civilians faster and heals nearby squadmates.
+
+Civilians have varied looks (hats, caps, packs, scarves, tints). When converted, a civilian joins as its own class. Enemy squads include Troopers, Scouts, Brutes and Blasters, plus crowned Commanders from Stage 2.
+
+Every moving character has a bounce-and-tilt walk cycle and settles upright when idle.
 
 ## Stages
 
