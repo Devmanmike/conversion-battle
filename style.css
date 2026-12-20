@@ -124,3 +124,55 @@ h1 { margin:0; font-size:46px; line-height:.95; text-align:left; letter-spacing:
 @media (max-height: 480px) {
   .ability { width:64px; height:56px; }
 }
+
+/* ---------- expansion UI ---------- */
+.xp-row { display:flex; align-items:center; gap:6px; margin-top:5px; font-size:11px; font-weight:700; color:#c9b6ff; }
+.xpbar { flex:1; height:6px; border-radius:3px; background:#1b1530; overflow:hidden; border:1px solid rgba(255,255,255,.12); }
+#xpFill { height:100%; width:0%; background:linear-gradient(90deg,#8b5cf6,#3fe3ff); transition: width .2s; }
+#streakBadge { margin-left:8px; color:#ffd35a; font-weight:800; font-size:12px; text-shadow:0 0 8px rgba(255,200,60,.7); }
+
+#bossBar { position:absolute; left:50%; transform:translateX(-50%); width:min(420px, 46vw); top:max(8px, env(safe-area-inset-top));
+  background:rgba(20,6,12,.85); border:1px solid rgba(255,80,100,.6); border-radius:10px; padding:5px 10px 7px; box-shadow:0 4px 18px rgba(0,0,0,.4); }
+.boss-name { text-align:center; font-weight:800; font-size:13px; color:#ffb3bd; letter-spacing:.5px; }
+.boss-track { height:10px; border-radius:5px; background:#2a0a12; overflow:hidden; margin-top:3px; border:1px solid rgba(255,255,255,.15); }
+#bossFill { height:100%; width:100%; background:linear-gradient(90deg,#ff2a4a,#ff8a3c); transition: width .15s; }
+
+#buffs { position:absolute; left:8px; top: calc(max(8px, env(safe-area-inset-top)) + 128px); display:flex; flex-direction:column; gap:4px; }
+.buff { font-size:11px; font-weight:700; padding:3px 8px; border-radius:999px; background:rgba(10,14,26,.8); border:1px solid rgba(255,255,255,.2); white-space:nowrap; }
+.buff.over { color:#ffe27a; border-color:rgba(255,220,90,.6); }
+.buff.magnet { color:#7fffe0; border-color:rgba(80,255,220,.6); }
+
+#levelScreen { z-index:8; }
+.lvl-card-wrap { width:min(760px, 100%); text-align:center; }
+#levelScreen h2 { margin:0 0 14px; font-size:26px; color:#fff; text-shadow:0 0 18px rgba(139,92,246,.8); }
+.cards { display:flex; gap:14px; justify-content:center; }
+.ucard { flex:1 1 0; max-width:230px; min-height:210px; border-radius:18px; border:2px solid rgba(139,92,246,.7); cursor:pointer;
+  background:linear-gradient(180deg, rgba(30,24,60,.97), rgba(12,14,28,.97)); color:#fff; font-family:inherit; padding:16px 12px;
+  display:flex; flex-direction:column; align-items:center; gap:8px; box-shadow:0 10px 30px rgba(0,0,0,.5); touch-action:manipulation; position:relative; }
+.ucard:hover, .ucard:active { transform:translateY(-4px); border-color:#3fe3ff; }
+.ucard .u-key { position:absolute; top:8px; left:10px; font-size:12px; opacity:.6; }
+.ucard .u-icon { font-size:44px; line-height:1; }
+.ucard .u-name { font-weight:800; font-size:18px; color:#ffe27a; }
+.ucard .u-desc { font-size:13px; opacity:.88; line-height:1.35; }
+.ucard .u-lvl { font-size:11px; color:#9fe8ff; }
+.lvl-hint { opacity:.7; font-size:13px; margin:12px 0 0; }
+.records { margin-top:14px; font-size:13px; opacity:.85; display:flex; gap:14px; justify-content:center; flex-wrap:wrap; }
+.records b { color:#ffd35a; }
+
+@media (max-width: 700px) {
+  #bossBar { top:auto; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 150px); width:min(320px, 80vw); }
+  #buffs { top: calc(max(8px, env(safe-area-inset-top)) + 118px); }
+  /* keep toasts clear of the buff chips on tall phone screens */
+  #toast { top: calc(max(8px, env(safe-area-inset-top)) + 190px); }
+}
+@media (max-width: 700px), (max-height: 480px) {
+  .cards { gap:8px; }
+  .ucard { min-height:150px; padding:12px 8px; border-radius:14px; }
+  .ucard .u-icon { font-size:32px; } .ucard .u-name { font-size:15px; } .ucard .u-desc { font-size:11.5px; }
+  #levelScreen h2 { font-size:20px; margin-bottom:10px; }
+}
+@media (max-height: 480px) {
+  #bossBar { width:min(300px, 36vw); padding:3px 8px 5px; }
+  .boss-name { font-size:11px; }
+  .ucard { min-height:130px; }
+}

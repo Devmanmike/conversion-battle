@@ -35,6 +35,7 @@
     hpBar: document.querySelector(".bar.hp"), squad: $("squadCount"), civ: $("civCount"), enemy: $("enemyCount"),
     time: $("timeLabel"), order: $("orderLabel"), orderSub: $("orderSub"), toast: $("toast"), danger: $("danger"),
     mute: $("muteBtn"), btnOrder: $("btnOrder"), btnPulse: $("btnPulse"), btnDash: $("btnDash"),
+    level: $("levelScreen"), boss: $("bossBar"), bossFill: $("bossFill"), xpFill: $("xpFill"), lvl: $("lvlLabel"), streak: $("streakBadge"), buffs: $("buffs"),
     endTitle: $("endTitle"), endReason: $("endReason"), endStats: $("endStats"),
     next: $("nextBtn"), again: $("againBtn"), retry: $("retryBtn"), mmWrap: $("minimapWrap"),
   };
@@ -112,6 +113,14 @@
     step() { this.tone(320, 0.04, "triangle", 0.05); },
     attack() { this.tone(900, 0.09, "square", 0.09, -600); this.noise(0.06, 0.08); },
     hit() { this.noise(0.07, 0.18); this.tone(220, 0.07, "square", 0.08, -120); },
+    block() { this.tone(1400, 0.06, "square", 0.07, -400); },
+    pickup() { [660, 880, 1320].forEach((f, i) => this.tone(f, 0.12, "triangle", 0.14, 0, i * 0.06)); },
+    levelup() { [523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(f, 0.18, "sine", 0.15, 0, i * 0.07)); },
+    streak(n) { this.tone(500 + Math.min(n, 12) * 70, 0.12, "triangle", 0.14); },
+    turret() { this.tone(700, 0.05, "sawtooth", 0.04, -300); },
+    boom() { this.noise(0.4, 0.3); this.tone(90, 0.4, "sawtooth", 0.18, -50); },
+    bossRoar() { this.tone(110, 0.7, "sawtooth", 0.2, -40); this.noise(0.5, 0.12); },
+    bossDown() { [300, 400, 500, 700, 900, 1200].forEach((f, i) => this.tone(f, 0.25, "triangle", 0.16, 0, i * 0.08)); this.noise(0.6, 0.2); },
     convert() { this.tone(660, 0.12, "sine", 0.18); this.tone(990, 0.18, "sine", 0.16, 0, 0.08); this.tone(1320, 0.2, "triangle", 0.08, 0, 0.16); },
     enemyConvert() { this.tone(300, 0.18, "sawtooth", 0.08, -120); },
     pulse() { this.tone(180, 0.5, "sawtooth", 0.16, 700); this.tone(520, 0.45, "sine", 0.14, 900); this.noise(0.3, 0.08); },
@@ -294,6 +303,16 @@
     return nearestOpen(MAP >> 1, MAP >> 1, pred);
   }
 
+  // Stage themes: rotate palettes while keeping each sector's hue readable.
+  const THEMES = [
+    { name: "Neon District",     floorSat: 32, floorLight: 0,  floorHueShift: 0,   wall: ["#3a4156", "#4d5670", "#6b7594", "#262b3b"], grid: "rgba(255,255,255,0.035)" },
+    { name: "Industrial Foundry", floorSat: 26, floorLight: -2, floorHueShift: 12, wall: ["#4a3a30", "#5e4a3a", "#8a6a4a", "#2e221b"], grid: "rgba(255,190,120,0.05)" },
+    { name: "Desert Outpost",    floorSat: 38, floorLight: 6,  floorHueShift: 20,  wall: ["#6b5436", "#826a45", "#b09060", "#473722"], grid: "rgba(255,230,170,0.06)" },
+    { name: "Frozen Citadel",    floorSat: 24, floorLight: 8,  floorHueShift: -8,  wall: ["#4a5d78", "#62789a", "#a9c4e6", "#33425a"], grid: "rgba(200,230,255,0.08)" },
+  ];
+  function themeFor(stage) { return THEMES[(Math.max(1, stage) - 1) % THEMES.length]; }
+  function themeIntensity(stage) { return Math.floor((Math.max(1, stage) - 1) / THEMES.length); }
+
   // Pre-render terrain (floor tints + walls with depth) once per map. Ownership tint is drawn live on top.
   let floorCanvas = null;
   function buildFloor() {
@@ -302,27 +321,30 @@
     floorCanvas.width = MAP * T; floorCanvas.height = MAP * T;
     const g = floorCanvas.getContext("2d");
     const rng = mulberry32(12345);
+    const TH = themeFor(G.stage || 1);
+    const inten = themeIntensity(G.stage || 1);
+    map.theme = TH.name;
     for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) {
       const k = key(x, y);
       const s = map.sector[k];
-      const hue = SECTORS[s].hue;
+      const hue = (SECTORS[s].hue + TH.floorHueShift + 360) % 360;
       if (map.wall[k]) {
         g.fillStyle = "hsl(" + hue + ",18%,9%)";
         g.fillRect(x * T, y * T, T, T);
         // wall block with depth
-        g.fillStyle = "#3a4156";
+        g.fillStyle = TH.wall[0];
         g.fillRect(x * T + 1, y * T + 1, T - 2, T - 2);
-        g.fillStyle = "#4d5670";
+        g.fillStyle = TH.wall[1];
         g.fillRect(x * T + 1, y * T + 1, T - 2, T * 0.55);
-        g.fillStyle = "#6b7594";
+        g.fillStyle = TH.wall[2];
         g.fillRect(x * T + 2, y * T + 2, T - 4, 3);
-        g.fillStyle = "#262b3b";
+        g.fillStyle = TH.wall[3];
         g.fillRect(x * T + 1, y * T + T - 6, T - 2, 5);
       } else {
-        const shade = 15 + ((x * 7 + y * 13) % 3) * 1.2 + rng() * 1.5;
-        g.fillStyle = "hsl(" + hue + ",32%," + shade + "%)";
+        const shade = 15 + TH.floorLight + inten * 1.5 + ((x * 7 + y * 13) % 3) * 1.2 + rng() * 1.5;
+        g.fillStyle = "hsl(" + hue + "," + Math.min(60, TH.floorSat + inten * 6) + "%," + shade + "%)";
         g.fillRect(x * T, y * T, T, T);
-        g.strokeStyle = "rgba(255,255,255,0.035)";
+        g.strokeStyle = TH.grid;
         g.strokeRect(x * T + 0.5, y * T + 0.5, T - 1, T - 1);
         // sector border line
         const right = x + 1 < MAP ? map.sector[key(x + 1, y)] : s;
@@ -457,6 +479,8 @@
     civSpawnT: 0, toastT: 0,
     keys: {},
     stick: { active: false, id: null, x: 0, y: 0 },
+    crates: [], buffs: { over: 0, magnet: 0 }, boss: null, pendingLevels: 0, streak: 0, streakT: 0,
+    run: { level: 1, xp: 0, xpNext: 30, up: { twin: 0, rapid: 0, pulse: 0, haste: 0, iron: 0, vamp: 0, drop: 0 }, score: 0 },
     view: { w: 0, h: 0, tile: 40, dpr: 1 },
   };
 
@@ -469,6 +493,8 @@
     brute:     { name: "Brute",     spd: 0.76, hp: 7, scale: 1.24, weight: 1.8 },
     blaster:   { name: "Blaster",   spd: 0.95, hp: 2.5, scale: 0.95, weight: 0.9 },
     recruiter: { name: "Recruiter", spd: 1.0,  hp: 3, scale: 0.95, weight: 0.9 },
+    bomber:    { name: "Bomber",    spd: 1.3,  hp: 2, scale: 0.9,  weight: 0.7 },
+    shield:    { name: "Shieldbearer", spd: 0.8, hp: 6, scale: 1.1, weight: 2.2 },
   };
   const CLASS_KEYS = Object.keys(CLASSES);
   const CIV_LOOKS = ["none", "hat", "pack", "scarf", "cap"];
@@ -511,6 +537,14 @@
     G.followers = []; G.enemies = []; G.civs = []; G.particles = []; G.floats = []; G.rings = []; G.bolts = []; G.slashes = [];
     G.order = "FOLLOW"; G.path = []; G.time = 0; G.pulseCd = 0; G.dashCd = 0; G.dashT = 0;
     G.stats = newStats(); G.civSpawnT = 8;
+    if (stage === 1 || !G.run) resetRun();
+    G.crates = []; G.crateT = 9; G.pendingLevels = 0; G.upgradeChoices = null;
+    G.streak = 0; G.streakT = 0; G.bestStreak = G.bestStreak || 0;
+    G.boss = null; G.bossSpawned = false; G.bossShots = [];
+    G.buffs = { over: 0, magnet: 0 };
+    G.turretShots = 0; G.theme = themeFor(stage).name;
+    G.attackHeld = false; resetStickSafe();
+    ui.level.classList.add("hidden"); ui.boss.classList.add("hidden");
 
     // player spawns on open tile in Outpost-ish lower area, far from beacons of others
     const ps = randomOpenTile((x, y) => map.sector[key(x, y)] === 4 && map.beacons.every(b => dist(x, y, b.x, b.y) > 5));
@@ -539,7 +573,8 @@
         const t = randomOpenTile((x, y) => dist(x, y, b.x, b.y) < 7 && dist(x + 0.5, y + 0.5, G.player.x, G.player.y) > 16);
         const e = makeUnit("enemy", t.x, t.y);
         // guarantee variety: cycle through classes within each squad
-        applyClass(e, i === 0 ? "trooper" : i === 1 ? "scout" : i === 2 ? (s === 0 ? "blaster" : "brute") : i === 3 ? (s === 0 ? "brute" : "blaster") : rollClass(false));
+        const cycle = ["trooper", "scout", s === 0 ? "blaster" : "brute", s % 2 ? "shield" : "bomber", s === 0 ? "brute" : "blaster"];
+        applyClass(e, i < cycle.length ? cycle[i] : rollClass(false));
         e.squad = s; e.home = { x: b.x, y: b.y };
         G.enemies.push(e);
       }
@@ -556,7 +591,8 @@
 
     G.state = "playing";
     ui.title.classList.add("hidden"); ui.end.classList.add("hidden"); ui.hud.classList.remove("hidden");
-    showToast("Stage " + stage + " — convert civilians, capture all 5 sectors!", 3.5);
+    showToast("Stage " + stage + ": " + themeFor(stage).name + " — capture all 5 sectors!", 3.5);
+    if (stage >= 2) spawnWarlord();
     updateHud();
   }
 
@@ -596,7 +632,7 @@
     if (G.state !== "playing" || G.pulseCd > 0) return;
     G.pulseCd = pulseCooldownMax();
     G.stats.pulses++;
-    const p = G.player, R = 5;
+    const p = G.player, R = 5 * (1 + 0.25 * G.run.up.pulse);
     ring(p.x, p.y, COL.player, R, 0.7);
     ring(p.x, p.y, "#ffffff", R * 0.7, 0.5);
     G.shake = 0.25;
@@ -604,8 +640,8 @@
     for (const c of [...G.civs]) if (dist(c.x, c.y, p.x, p.y) <= R) convertCiv(c, "player");
     for (const e of G.enemies) {
       if (dist(e.x, e.y, p.x, p.y) <= R) {
-        e.stun = 2.2; e.hit = 0.3;
-        e.hp -= e.cmd ? 2 : 1.5;
+        e.stun = 2.2 + 0.6 * G.run.up.pulse; e.hit = 0.3;
+        e.hp -= (e.cmd || e.boss ? 2 : 1.5) * (1 + 0.3 * G.run.up.pulse);
         const d = dist(e.x, e.y, p.x, p.y) || 1;
         e.kx = (e.x - p.x) / d * 5; e.ky = (e.y - p.y) / d * 5;
         burst(e.x, e.y, COL.player, 6, 2);
@@ -636,7 +672,7 @@
 
   function doAttack() {
     if (G.state !== "playing" || G.attackCd > 0) return;
-    G.attackCd = ATTACK_CD;
+    G.attackCd = attackCooldown();
     G.stats.attacks = (G.stats.attacks || 0) + 1;
     const p = G.player;
     let dx = p.faceX || p.face || 1, dy = p.faceY || 0;
@@ -655,7 +691,14 @@
       if (Math.abs(dx) > 0.05) p.face = dx < 0 ? -1 : 1;
       p.faceX = dx; p.faceY = dy;
     }
-    spawnBolt(p.x + dx * 0.4, p.y + dy * 0.4 - 0.1, dx, dy, "player", 1.3, 13, 7.5, true);
+    const shots = 1 + Math.min(2, G.run.up.twin);
+    const baseAng = Math.atan2(dy, dx);
+    const bspd = 13 * (1 + 0.12 * G.run.up.rapid);
+    for (let i = 0; i < shots; i++) {
+      const off = (i - (shots - 1) / 2) * 0.2;
+      const a = baseAng + off;
+      spawnBolt(p.x + dx * 0.4, p.y + dy * 0.4 - 0.1, Math.cos(a), Math.sin(a), "player", 1.3, bspd, 7.5, true);
+    }
     slashFx(p.x + dx * 0.7, p.y + dy * 0.7, Math.atan2(dy, dx), COL.player);
     burst(p.x + dx * 0.6, p.y + dy * 0.6 - 0.1, "#bff6ff", 5, 3);
     p.recoil = 0.12;
@@ -675,14 +718,22 @@
             if (e.dead) continue;
             if (dist(e.x, e.y, b.x, b.y) < (e.cmd ? 0.6 : 0.5) + (b.big ? 0.1 : 0)) {
               b.dead = true;
-              e.hp -= b.dmg * (e.cls === "brute" && !e.cmd ? 0.8 : 1);
+              let dmg = b.dmg * (e.cls === "brute" && !e.cmd ? 0.8 : 1);
+              if (e.cls === "shield" && !e.cmd) {
+                const l2 = Math.hypot(b.vx, b.vy) || 1;
+                const facing = e.face === -1 ? -1 : 1;
+                // bolt travelling opposite to facing means it hits the front shield
+                if ((-b.vx / l2) * facing > 0.3) { dmg *= 0.25; floatText(e.x, e.y - 1.1, "Blocked!", "#cfd8ff", 12); Sound.block(); }
+              }
+              if (e.boss) dmg *= 0.85;
+              e.hp -= dmg;
               e.hit = 0.2;
               const l = Math.hypot(b.vx, b.vy) || 1;
               const kb = (b.big ? 3.2 : 2.0) / (CLASSES[e.cls] ? CLASSES[e.cls].weight : 1);
               e.kx += b.vx / l * kb; e.ky += b.vy / l * kb;
               if (b.big) e.stun = Math.max(e.stun, 0.25);
               burst(b.x, b.y, "#fff3a0", 7, 3);
-              floatText(e.x, e.y - 0.7, "-" + b.dmg.toFixed(1), "#ffe08a", 12);
+              floatText(e.x, e.y - 0.7, "-" + dmg.toFixed(1), "#ffe08a", 12);
               Sound.hit();
               break;
             }
@@ -750,6 +801,7 @@
     if (side === "player") {
       const nf = addFollower(c.x, c.y, false, c.cls);
       G.stats.converted++;
+      onPlayerGain("convert", c.x, c.y);
       floatText(c.x, c.y - 0.6, c.cls && c.cls !== "trooper" ? "+1 " + CLASSES[c.cls].name : "+1", COL.follower, 18);
       void nf;
       burst(c.x, c.y, COL.follower, 14, 3);
@@ -775,18 +827,21 @@
     for (const e of G.enemies) {
       if (e.dead || e.hp > 0) continue;
       e.dead = true;
+      if (e.boss) { onBossDefeated(e); continue; }
       // defeated enemies flip to your side more often when outnumbered
       const allies = G.followers.filter(f => dist(f.x, f.y, e.x, e.y) < 3).length + (dist(G.player.x, G.player.y, e.x, e.y) < 3 ? 1 : 0);
       const foes = G.enemies.filter(o => !o.dead && dist(o.x, o.y, e.x, e.y) < 3).length;
-      const chance = e.cmd ? 0.0 : clamp(0.3 + 0.15 * (allies - foes), 0.15, 0.85);
+      const chance = (e.cmd || e.noFlip || e.cls === "bomber") ? 0.0 : clamp(0.3 + 0.15 * (allies - foes), 0.15, 0.85);
       if (Math.random() < chance) {
         addFollower(e.x, e.y, false, e.cls);
         G.stats.flipped++;
+        onPlayerGain("flip", e.x, e.y);
         floatText(e.x, e.y - 0.6, "Flipped!", COL.follower, 16);
         burst(e.x, e.y, COL.follower, 16, 3);
         Sound.flip();
       } else {
         G.stats.lost++;
+        if (!e.boss) gainXp(6);
         floatText(e.x, e.y - 0.6, e.cmd ? "Commander down!" : "Defeated", "#ffd0d5", 14);
         burst(e.x, e.y, "#ff8088", 14, 3);
         Sound.fall();
@@ -819,7 +874,7 @@
       mx = ST.x; my = ST.y;
       analog = 0.35 + 0.65 * Math.min(1, Math.hypot(ST.x, ST.y)); // gentle slow walk on small deflections
     }
-    const speed = 4.6 * (G.dashT > 0 ? 1.8 : 1) * analog;
+    const speed = 4.6 * (G.dashT > 0 ? 1.8 : 1) * analog * (G.buffs.over > 0 ? 1.3 : 1);
     let moved = false;
     if (mx || my) {
       G.path = [];
@@ -843,11 +898,12 @@
     }
 
     // --- player converts civilians by proximity
-    let nearest = null, nd = 1.7;
+    const magnet = G.buffs.magnet > 0;
+    let nearest = null, nd = 1.7 * (magnet ? 2 : 1);
     for (const c of G.civs) { const d = dist(c.x, c.y, p.x, p.y); if (d < nd) { nd = d; nearest = c; } }
     for (const c of G.civs) if (c !== nearest) c.convP = Math.max(0, c.convP - dt * 0.6);
     if (nearest) {
-      nearest.convP += dt / 0.7;
+      nearest.convP += dt / (0.7 * (magnet ? 0.55 : 1) / (1 + 0.12 * G.run.up.haste));
       if (nearest.convP >= 1) convertCiv(nearest, "player");
     }
     p.convTarget = nearest;
@@ -897,6 +953,7 @@
     updateBolts(dt);
     resolveEnemyDeaths();
     updateWalkCycles(dt);
+    updateExpansion(dt);
 
     // --- player damage from nearby enemies
     let touching = 0, closeEnemy = false;
@@ -980,7 +1037,7 @@
       }
       f.fighting = false;
 
-      let tx, ty, speed = 4.4 * CLASSES[f.cls].spd;
+      let tx, ty, speed = 4.4 * CLASSES[f.cls].spd * (1 + 0.12 * G.run.up.haste);
       if (G.order === "FOLLOW") {
         const s = formationSlot(i, n);
         tx = p.x + s.x; ty = p.y + s.y;
@@ -1009,7 +1066,7 @@
       // hunt civilians: convert by proximity
       if (G.order === "HUNT") {
         for (const c of G.civs) if (!c.dead && dist(c.x, c.y, f.x, f.y) < 1.3) {
-          c.convP += dt / (f.cls === "recruiter" ? 0.55 : 1.0);
+          c.convP += dt / ((f.cls === "recruiter" ? 0.55 : 1.0) / (1 + 0.15 * G.run.up.haste));
           if (c.convP >= 1) convertCiv(c, "player");
         }
       }
@@ -1135,7 +1192,7 @@
     for (const e of G.enemies) {
       if (e.stun > 0) continue;
       const inFight = G.followers.some(f => dist(f.x, f.y, e.x, e.y) < 1.3);
-      if (!inFight && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + 0.2 * dt);
+      if (e.hp > 0 && !inFight && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + 0.2 * dt);
     }
   }
 
@@ -1191,12 +1248,15 @@
         burst(bx, by, COL.follower, 30, 4); ring(bx, by, COL.follower, 6, 0.9);
         Sound.capture();
         b.recruitT = 6;
+        b.turretCd = 1;
+        gainXp(25);
       } else if (b.prog <= -100 && b.owner !== 2) {
         const was = b.owner;
         b.owner = 2; setSectorOwner(b.sector, 2);
         showToast("✖ " + b.name + (was === 1 ? " lost to the red squads!" : " taken by the red squads!"), 2.5);
         burst(bx, by, COL.enemy, 24, 4);
         Sound.lost();
+        b.turretCd = 1;
       } else if (b.owner === 1 && b.prog < 50) { b.owner = 0; setSectorOwner(b.sector, 0); }
       else if (b.owner === 2 && b.prog > -50) { b.owner = 0; setSectorOwner(b.sector, 0); }
 
@@ -1225,6 +1285,7 @@
       }
     }
     G.stats.sectors = Math.max(G.stats.sectors, ownedSectors());
+    if (!G.bossSpawned && G.stage === 1 && ownedSectors() >= 3) spawnWarlord();
   }
 
   function setSectorOwner(sector, owner) {
@@ -1252,6 +1313,458 @@
     for (const c of G.civs) animUnit(c, dt, 9);
   }
 
+
+  // ================================================================ EXPANSION
+  const UPGRADES = [
+    { id: "twin",  icon: "⋔", name: "Twin Bolts",    max: 2, desc: (l) => l === 0 ? "Attack fires 2 spread bolts" : "Attack fires 3 spread bolts" },
+    { id: "rapid", icon: "⚡", name: "Rapid Fire",    max: 4, desc: () => "Faster Attack cooldown & quicker bolts" },
+    { id: "pulse", icon: "◉", name: "Mega Pulse",    max: 3, desc: () => "Bigger Convert Pulse, stronger stun & damage" },
+    { id: "haste", icon: "»", name: "Squad Haste",   max: 4, desc: () => "Followers move faster & convert quicker" },
+    { id: "iron",  icon: "⛨", name: "Iron Morale",   max: 4, desc: () => "+20 max morale for you & your squad, full heal" },
+    { id: "vamp",  icon: "♥", name: "Vampiric Rally", max: 3, desc: () => "Converting or flipping units restores your morale" },
+    { id: "drop",  icon: "✪", name: "Drop Squad",    max: 99, desc: () => "A Brute, Blaster & Recruiter drop in beside you" },
+  ];
+  const POWERUPS = {
+    med:    { name: "Medpack", color: "#5dff8a", glyph: "+" },
+    over:   { name: "Overcharge", color: "#ffd23c", glyph: "⚡" },
+    magnet: { name: "Magnet Rally", color: "#3cf0e0", glyph: "◎" },
+    pod:    { name: "Reinforcement Pod", color: "#ff9a3c", glyph: "✦" },
+  };
+  const POWER_KEYS = Object.keys(POWERUPS);
+
+  function resetRun() {
+    G.run = { level: 1, xp: 0, xpNext: 30, up: { twin: 0, rapid: 0, pulse: 0, haste: 0, iron: 0, vamp: 0, drop: 0 }, score: 0 };
+  }
+  function resetStickSafe() { if (typeof resetStick === "function" && G.stick) resetStick(); }
+  function attackCooldown() {
+    return ATTACK_CD * Math.pow(0.82, G.run.up.rapid) * (G.buffs.over > 0 ? 0.45 : 1);
+  }
+  function scoreNow() {
+    const s = G.stats || { converted: 0, flipped: 0 };
+    return s.converted * 10 + s.flipped * 15 + (G.stats ? G.stats.sectors : 0) * 50 + (G.run.level - 1) * 20 + Math.max(0, G.stage - 1) * 100;
+  }
+
+  // ---------- saved records
+  const Records = { bestStage: 0, bestScore: 0, totalConverted: 0 };
+  function loadRecords() {
+    try {
+      Records.bestStage = +(localStorage.getItem("cb_bestStage") || 0) || 0;
+      Records.bestScore = +(localStorage.getItem("cb_bestScore") || 0) || 0;
+      Records.totalConverted = +(localStorage.getItem("cb_totalConverted") || 0) || 0;
+    } catch (e) {}
+    renderTitleRecords();
+  }
+  function recordsHtml(extra) {
+    return (extra || "") + "<span>Best stage <b>" + Records.bestStage + "</b></span><span>Best score <b>" + Records.bestScore + "</b></span><span>Total converted <b>" + Records.totalConverted + "</b></span>";
+  }
+  function renderTitleRecords() { const el = $("titleRecords"); if (el) el.innerHTML = recordsHtml(); }
+  function saveRecords(won) {
+    const score = scoreNow();
+    const reached = won ? G.stage : Math.max(0, G.stage - 1);
+    Records.totalConverted += G.stats.converted;
+    Records.bestScore = Math.max(Records.bestScore, score);
+    Records.bestStage = Math.max(Records.bestStage, won ? G.stage : reached);
+    try {
+      localStorage.setItem("cb_bestStage", String(Records.bestStage));
+      localStorage.setItem("cb_bestScore", String(Records.bestScore));
+      localStorage.setItem("cb_totalConverted", String(Records.totalConverted));
+    } catch (e) {}
+    const el = $("endRecords");
+    if (el) el.innerHTML = recordsHtml("<span>Score <b>" + score + "</b></span><span>Level <b>" + G.run.level + "</b></span><span>Best streak <b>x" + (G.bestStreak || 0) + "</b></span>");
+    renderTitleRecords();
+  }
+
+  // ---------- XP, levels, streaks
+  function gainXp(n) {
+    if (!G.run) return;
+    G.run.xp += n;
+    while (G.run.xp >= G.run.xpNext) {
+      G.run.xp -= G.run.xpNext;
+      G.run.level++;
+      G.run.xpNext = Math.round(G.run.xpNext * 1.35 + 8);
+      G.pendingLevels = (G.pendingLevels || 0) + 1;
+    }
+  }
+  function onPlayerGain(kind, x, y) {
+    gainXp(kind === "flip" ? 8 : 5);
+    // streak
+    if (G.streakT > 0) G.streak++; else G.streak = 1;
+    G.streakT = 3.2;
+    G.bestStreak = Math.max(G.bestStreak || 0, G.streak);
+    if (G.streak >= 3) {
+      floatText(x, y - 1.3, "x" + G.streak + " STREAK!", "#ffd35a", 18 + Math.min(8, G.streak));
+      G.shake = Math.max(G.shake, 0.1);
+      Sound.streak(G.streak);
+      burst(x, y, "#ffd35a", 6, 2.5);
+    }
+    if (G.run.up.vamp > 0) {
+      const p = G.player;
+      p.hp = Math.min(p.maxHp, p.hp + 3 * G.run.up.vamp);
+    }
+  }
+
+  function openLevelUp() {
+    G.pendingLevels--;
+    G.state = "levelup";
+    G.attackHeld = false; G.keys = {}; resetStickSafe();
+    const pool = UPGRADES.filter(u => (G.run.up[u.id] || 0) < u.max);
+    const picks = [];
+    while (picks.length < 3 && pool.length) picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+    G.upgradeChoices = picks;
+    $("lvlNum").textContent = G.run.level;
+    const wrap = $("upgradeCards");
+    wrap.innerHTML = "";
+    picks.forEach((u, i) => {
+      const lvl = G.run.up[u.id] || 0;
+      const b = document.createElement("button");
+      b.className = "ucard"; b.dataset.idx = i;
+      b.innerHTML = '<span class="u-key">' + (i + 1) + '</span><span class="u-icon">' + u.icon + '</span><span class="u-name">' + u.name + '</span><span class="u-desc">' + u.desc(lvl) + '</span>' +
+        (u.max < 99 ? '<span class="u-lvl">Rank ' + (lvl + 1) + " / " + u.max + "</span>" : "");
+      b.addEventListener("pointerdown", (ev) => { ev.preventDefault(); ev.stopPropagation(); Sound.unlock(); pickUpgrade(i); });
+      wrap.appendChild(b);
+    });
+    ui.level.classList.remove("hidden");
+    Sound.levelup();
+  }
+  function pickUpgrade(i) {
+    if (G.state !== "levelup" || !G.upgradeChoices || !G.upgradeChoices[i]) return;
+    const u = G.upgradeChoices[i];
+    applyUpgrade(u.id);
+    G.upgradeChoices = null;
+    ui.level.classList.add("hidden");
+    G.state = "playing";
+    floatText(G.player.x, G.player.y - 1.4, u.name + "!", "#ffe27a", 18);
+    if (G.pendingLevels > 0) openLevelUp();
+  }
+  function dropUnits(classes, label) {
+    const p = G.player;
+    classes.forEach((cls, i) => {
+      const a = -Math.PI / 2 + (i - (classes.length - 1) / 2) * 0.9 + Math.PI;
+      const f = addFollower(p.x + Math.cos(a) * 1.4, p.y + Math.sin(a) * 1.4 + 0.3, false, cls);
+      f.hp = f.maxHp;
+      ring(f.x, f.y, "#ffd27a", 1.2, 0.6);
+      burst(f.x, f.y - 0.3, "#ffe9a8", 16, 3.5);
+      for (let k = 0; k < 6; k++) G.particles.push({ x: f.x + rand(-0.2, 0.2), y: f.y - rand(2, 4), vx: rand(-0.3, 0.3), vy: 5, life: 0.5, max: 0.5, color: "#fff1b8", size: 3 });
+    });
+    if (label) floatText(p.x, p.y - 1.6, label, "#ffe27a", 17);
+  }
+  function applyUpgrade(id) {
+    const U = G.run.up;
+    U[id] = (U[id] || 0) + 1;
+    const p = G.player;
+    if (id === "iron") {
+      p.maxHp += 20; p.hp = p.maxHp;
+      for (const f of G.followers) { f.maxHp += 1; f.hp = f.maxHp; }
+    } else if (id === "drop") {
+      dropUnits(["brute", "blaster", "recruiter"], "Drop Squad!");
+    }
+    Sound.pickup();
+  }
+
+  // ---------- powerup crates
+  function spawnCrate() {
+    const p = G.player;
+    const t = randomOpenTile((x, y) => dist(x + 0.5, y + 0.5, p.x, p.y) > 4 && dist(x + 0.5, y + 0.5, p.x, p.y) < 22 &&
+      !G.crates.some(c => dist(c.x, c.y, x + 0.5, y + 0.5) < 4) && map.beacons.every(b => dist(b.x, b.y, x, y) > 2));
+    const type = POWER_KEYS[irand(0, POWER_KEYS.length - 1)];
+    G.crates.push({ x: t.x + 0.5, y: t.y + 0.5, type, bob: rand(0, 6.28), life: 45 });
+    ring(t.x + 0.5, t.y + 0.5, POWERUPS[type].color, 1.2, 0.6);
+  }
+  function collectCrate(c) {
+    const p = G.player, P = POWERUPS[c.type];
+    Sound.pickup();
+    burst(c.x, c.y, P.color, 22, 3.5);
+    ring(c.x, c.y, P.color, 2, 0.6);
+    floatText(c.x, c.y - 0.8, P.name + "!", P.color, 17);
+    if (c.type === "med") {
+      p.hp = Math.min(p.maxHp, p.hp + 40);
+      for (const f of G.followers) if (dist(f.x, f.y, p.x, p.y) < 6) f.hp = f.maxHp;
+    } else if (c.type === "over") G.buffs.over = 8;
+    else if (c.type === "magnet") G.buffs.magnet = 10;
+    else if (c.type === "pod") {
+      const opts = ["scout", "brute", "blaster", "recruiter"];
+      dropUnits([opts[irand(0, 3)], opts[irand(0, 3)]], "Reinforcements!");
+    }
+    G.cratesCollected = (G.cratesCollected || 0) + 1;
+  }
+
+  // ---------- turrets
+  const TURRET_RANGE = 7;
+  function updateTurrets(dt) {
+    const p = G.player;
+    for (const b of map.beacons) {
+      b.turretAngle = (b.turretAngle || 0) + dt * 1.2;
+      if (b.owner !== 1 && b.owner !== 2) continue;
+      b.turretCd = (b.turretCd || 0) - dt;
+      if (b.turretCd > 0) continue;
+      const bx = b.x + 0.5, by = b.y + 0.5;
+      let target = null, bd = TURRET_RANGE;
+      if (b.owner === 1) {
+        for (const e of G.enemies) { const d = dist(e.x, e.y, bx, by); if (d < bd) { bd = d; target = e; } }
+      } else {
+        for (const f of G.followers) { const d = dist(f.x, f.y, bx, by); if (d < bd) { bd = d; target = f; } }
+        const dp = dist(p.x, p.y, bx, by); if (dp < bd) { bd = dp; target = p; }
+      }
+      if (!target) continue;
+      b.turretCd = b.owner === 1 ? 0.9 : 1.3;
+      b.aim = Math.atan2(target.y - by, target.x - bx);
+      spawnBolt(bx, by - 0.3, target.x - bx, target.y - by, b.owner === 1 ? "player" : "enemy", b.owner === 1 ? 0.7 : 0.5, 11, TURRET_RANGE + 1, false);
+      G.turretShots++;
+      if (dist(p.x, p.y, bx, by) < 14) Sound.turret();
+    }
+  }
+
+  // ---------- bombers
+  function updateBombers(dt) {
+    const p = G.player;
+    for (const e of G.enemies) {
+      if (e.cls !== "bomber" || e.cmd || e.boss || e.dead) continue;
+      const near = dist(e.x, e.y, p.x, p.y) < 1.8 || G.followers.some(f => dist(f.x, f.y, e.x, e.y) < 1.6);
+      if (e.fuse === undefined) e.fuse = -1;
+      if (e.fuse < 0 && near && e.stun <= 0) e.fuse = 0.9;
+      if (e.fuse >= 0) {
+        e.fuse -= dt;
+        if (Math.random() < dt * 20) G.particles.push({ x: e.x + rand(-0.2, 0.2), y: e.y - 0.8, vx: rand(-1, 1), vy: -1.5, life: 0.3, max: 0.3, color: "#ffd35a", size: 3 });
+        if (e.fuse <= 0) {
+          e.fuse = -1;
+          const R = 2.4;
+          ring(e.x, e.y, "#ff8a3c", R, 0.5);
+          burst(e.x, e.y, "#ff8a3c", 26, 4);
+          Sound.boom();
+          G.shake = Math.max(G.shake, 0.25);
+          const dp = dist(e.x, e.y, p.x, p.y);
+          if (dp < R) { p.hp -= 14 * (1 - dp / R) + 4; p.lastHit = G.time; }
+          for (const f of G.followers) {
+            const d = dist(e.x, e.y, f.x, f.y);
+            if (d < R) { f.hp -= 1.6; const l = d || 1; f.kx += (f.x - e.x) / l * 5; f.ky += (f.y - e.y) / l * 5; }
+          }
+          e.hp = 0; e.noFlip = true;
+        }
+      }
+    }
+  }
+
+  // ---------- Rival Warlord boss
+  function spawnWarlord() {
+    if (G.bossSpawned) return;
+    G.bossSpawned = true;
+    const cit = map.beacons[3];
+    const t = nearestOpen(cit.x + 2, cit.y + 2);
+    const w = makeUnit("enemy", t.x, t.y);
+    w.boss = true; w.cmd = true; w.cls = "brute";
+    w.maxHp = w.hp = 70 + G.stage * 15;
+    w.r = 0.55;
+    w.squad = -2; w.home = { x: cit.x, y: cit.y };
+    w.atkT = 3; w.slam = null; w.phase2 = false;
+    G.enemies.push(w);
+    G.boss = w;
+    showToast("👑 The Rival Warlord enters the Citadel!", 3);
+    Sound.bossRoar();
+    ring(w.x, w.y, "#ff2a4a", 4, 1);
+  }
+  function updateBoss(dt) {
+    const w = G.boss;
+    if (!w || w.dead || !G.enemies.includes(w)) return;
+    const p = G.player;
+    if (w.slam) {
+      w.slam.t -= dt;
+      if (w.slam.t <= 0) {
+        const s = w.slam; w.slam = null;
+        ring(s.x, s.y, "#ff5a3c", s.r, 0.6);
+        burst(s.x, s.y, "#ff8a5c", 30, 5);
+        Sound.boom();
+        G.shake = Math.max(G.shake, 0.45);
+        const dp = dist(s.x, s.y, p.x, p.y);
+        if (dp < s.r) { p.hp -= 18; p.lastHit = G.time; }
+        for (const f of G.followers) if (dist(s.x, s.y, f.x, f.y) < s.r) { f.hp -= 2; f.stun = Math.max(f.stun, 0.6); }
+      }
+    }
+    if (w.stun > 0) return;
+    w.atkT -= dt;
+    if (w.atkT > 0) return;
+    const dp = dist(w.x, w.y, p.x, p.y);
+    if (dp > 12) { w.atkT = 0.5; return; }
+    const enraged = w.hp < w.maxHp * 0.5;
+    w.atkT = enraged ? 2.0 : 3.0;
+    if (Math.random() < 0.5 && dp < 6) {
+      // telegraphed ring slam centered on the player
+      w.slam = { x: p.x, y: p.y, r: 3.0, t: 1.0, max: 1.0 };
+    } else {
+      // 3-bolt fan (5 when enraged)
+      const a0 = Math.atan2(p.y - w.y, p.x - w.x);
+      const n = enraged ? 5 : 3;
+      for (let i = 0; i < n; i++) {
+        const a = a0 + (i - (n - 1) / 2) * 0.24;
+        spawnBolt(w.x, w.y - 0.2, Math.cos(a), Math.sin(a), "enemy", 1, 8, 10, false);
+      }
+      Sound.attack();
+    }
+  }
+  function onBossDefeated(w) {
+    G.boss = null;
+    G.stats.lost++;
+    gainXp(60);
+    showToast("👑 The Rival Warlord is defeated! His guard joins you!", 3.5);
+    floatText(w.x, w.y - 1.5, "WARLORD DOWN!", "#ffd35a", 24);
+    Sound.bossDown();
+    G.shake = 0.6;
+    for (let i = 0; i < 5; i++) { ring(w.x, w.y, i % 2 ? "#7dff5a" : "#ffd35a", 2 + i * 1.5, 0.8 + i * 0.15); }
+    burst(w.x, w.y, "#ffd35a", 60, 6);
+    burst(w.x, w.y, COL.follower, 40, 5);
+    const classes = ["brute", "blaster", "scout", "recruiter", "trooper", "scout"];
+    classes.forEach((cls, i) => {
+      const a = i / classes.length * Math.PI * 2;
+      const f = addFollower(w.x + Math.cos(a) * 1.6, w.y + Math.sin(a) * 1.6, false, cls);
+      burst(f.x, f.y, COL.follower, 8, 2);
+    });
+    G.stats.flipped += classes.length;
+    ui.boss.classList.add("hidden");
+  }
+
+  // ---------- per-frame expansion update
+  function updateExpansion(dt) {
+    const p = G.player;
+    if (G.buffs.over > 0) G.buffs.over -= dt;
+    if (G.buffs.magnet > 0) G.buffs.magnet -= dt;
+    if (G.streakT > 0) { G.streakT -= dt; if (G.streakT <= 0) G.streak = 0; }
+
+    // crates
+    G.crateT -= dt;
+    if (G.crateT <= 0) { G.crateT = 11; if (G.crates.length < 3) spawnCrate(); }
+    for (const c of G.crates) {
+      c.life -= dt;
+      if (!c.taken && dist(c.x, c.y, p.x, p.y) < 0.9) { c.taken = true; collectCrate(c); }
+    }
+    G.crates = G.crates.filter(c => !c.taken && c.life > 0);
+
+    updateTurrets(dt);
+    updateBombers(dt);
+    updateBoss(dt);
+    resolveEnemyDeaths();
+
+    if (G.pendingLevels > 0 && G.state === "playing" && p.hp > 0) openLevelUp();
+  }
+
+  function updateExpansionHud() {
+    const xpPct = clamp(G.run.xp / G.run.xpNext * 100, 0, 100);
+    ui.xpFill.style.width = xpPct + "%";
+    ui.lvl.textContent = "Lv " + G.run.level;
+    const sb = ui.streak;
+    if (G.streak >= 2 && G.streakT > 0) { sb.classList.remove("hidden"); sb.textContent = "x" + G.streak + " streak"; }
+    else sb.classList.add("hidden");
+    const w = G.boss;
+    if (w && !w.dead && G.enemies.includes(w)) {
+      ui.boss.classList.remove("hidden");
+      ui.bossFill.style.width = clamp(w.hp / w.maxHp * 100, 0, 100) + "%";
+    } else ui.boss.classList.add("hidden");
+    let html = "";
+    if (G.buffs.over > 0) html += '<div class="buff over">⚡ Overcharge ' + Math.ceil(G.buffs.over) + "s</div>";
+    if (G.buffs.magnet > 0) html += '<div class="buff magnet">◎ Magnet Rally ' + Math.ceil(G.buffs.magnet) + "s</div>";
+    if (ui.buffs.innerHTML !== html) ui.buffs.innerHTML = html;
+  }
+
+  // ---------- expansion drawing
+  function drawExpansionBelow(X, Y, tile) {
+    const t = performance.now() / 1000;
+    // turret range hints + rotating rings drawn with beacons later
+    for (const c of G.crates) {
+      const bob = Math.sin(t * 3 + c.bob) * tile * 0.12;
+      const px = X(c.x), py = Y(c.y) + bob;
+      const P = POWERUPS[c.type];
+      const s = tile * 0.34;
+      ctx.save();
+      ctx.globalAlpha = c.life < 5 ? 0.4 + 0.6 * Math.abs(Math.sin(t * 6)) : 1;
+      ctx.fillStyle = "rgba(0,0,0,.35)";
+      ctx.beginPath(); ctx.ellipse(X(c.x), Y(c.y) + tile * 0.3, s * 0.9, s * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.translate(px, py); ctx.rotate(Math.PI / 4);
+      ctx.shadowColor = P.color; ctx.shadowBlur = 16;
+      ctx.fillStyle = P.color;
+      ctx.fillRect(-s / 1.4, -s / 1.4, s * 1.4, s * 1.4);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = "rgba(255,255,255,.45)";
+      ctx.fillRect(-s / 1.4, -s / 1.4, s * 0.5, s * 0.5);
+      ctx.restore();
+      ctx.save();
+      ctx.fillStyle = "#1a1206"; ctx.font = "bold " + Math.round(tile * 0.32) + "px sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(P.glyph, px, py + 1);
+      ctx.restore();
+    }
+    // boss slam telegraph
+    const w = G.boss;
+    if (w && w.slam) {
+      const s = w.slam;
+      const frac = 1 - s.t / s.max;
+      ctx.save();
+      ctx.fillStyle = "rgba(255,60,40," + (0.15 + 0.2 * frac) + ")";
+      ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), s.r * tile, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "rgba(255,90,60,.95)"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), s.r * tile, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = "rgba(255,220,120,.9)";
+      ctx.beginPath(); ctx.arc(X(s.x), Y(s.y), s.r * tile * frac, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  function drawTurret(b, X, Y, tile) {
+    if (b.owner !== 1 && b.owner !== 2) return;
+    const bx = X(b.x + 0.5), by = Y(b.y + 0.5);
+    const col = b.owner === 1 ? "#3ce66e" : "#ff4055";
+    const R = tile * 1.25;
+    const a = b.turretAngle || 0;
+    ctx.save();
+    ctx.strokeStyle = col; ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.85;
+    for (let i = 0; i < 3; i++) {
+      const st = a + i * Math.PI * 2 / 3;
+      ctx.beginPath(); ctx.arc(bx, by + tile * 0.1, R, st, st + 1.2); ctx.stroke();
+    }
+    // turret barrels
+    const aim = b.aim !== undefined ? b.aim : a;
+    ctx.strokeStyle = col; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(bx, by - tile * 0.1); ctx.lineTo(bx + Math.cos(aim) * R * 0.9, by - tile * 0.1 + Math.sin(aim) * R * 0.5); ctx.stroke();
+    ctx.restore();
+  }
+  function drawExpansionUnits(u, X, Y, tile) {
+    // bomber fuse telegraph + shield glow handled in drawAccents; boss aura here
+    if (u.boss) {
+      const px = X(u.x), py = Y(u.y);
+      const pulse = 0.6 + 0.4 * Math.sin(performance.now() / 180);
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,60,90," + (0.5 + 0.4 * pulse) + ")"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(px, py + tile * 0.3, tile * 0.9, tile * 0.35, 0, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    if (u.cls === "bomber" && u.fuse >= 0 && !u.boss) {
+      const px = X(u.x), py = Y(u.y);
+      const frac = 1 - u.fuse / 0.9;
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,140,60," + (0.5 + 0.5 * Math.abs(Math.sin(performance.now() / (120 - frac * 80)))) + ")";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.arc(px, py, 2.4 * tile, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+  }
+  function drawPlayerAuras(X, Y, tile) {
+    const p = G.player;
+    if (!p || G.state === "title") return;
+    const px = X(p.x), py = Y(p.y);
+    if (G.buffs && G.buffs.over > 0) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,220,90,.85)"; ctx.lineWidth = 3;
+      ctx.shadowColor = "#ffd23c"; ctx.shadowBlur = 14;
+      ctx.beginPath(); ctx.arc(px, py, tile * (0.62 + 0.06 * Math.sin(performance.now() / 90)), 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+    if (G.buffs && G.buffs.magnet > 0) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(60,240,224,.5)"; ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath(); ctx.arc(px, py, 1.7 * 2 * tile, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   // ---------------------------------------------------------------- end screens
   function fmtTime(t) { const m = Math.floor(t / 60), s = Math.floor(t % 60); return m + ":" + String(s).padStart(2, "0"); }
 
@@ -1272,6 +1785,7 @@
       "<span>Sectors held <b>" + ownedSectors() + "/5</b></span>" +
       "<span>Enemies flipped <b>" + s.flipped + "</b></span>" +
       "<span>Stage <b>" + G.stage + "</b></span>";
+    saveRecords(won);
     ui.next.classList.toggle("hidden", !won);
     ui.again.classList.toggle("hidden", !won);
     ui.retry.classList.toggle("hidden", won);
@@ -1296,6 +1810,7 @@
     setCd(ui.btnPulse, G.pulseCd / pulseCooldownMax());
     setCd(ui.btnDash, G.dashCd / 5);
     if (ui.btnAttack) setCd(ui.btnAttack, G.attackCd / ATTACK_CD);
+    if (G.run && ui.xpFill) updateExpansionHud();
   }
   function setCd(btn, frac) {
     frac = clamp(frac, 0, 1);
@@ -1371,8 +1886,10 @@
       ctx.beginPath(); ctx.arc(X(last.x + 0.5), Y(last.y + 0.5), tile * 0.32, 0, Math.PI * 2); ctx.stroke();
     }
 
+    drawExpansionBelow(X, Y, tile);
+
     // beacons
-    for (const b of map.beacons) drawBeacon(b, X, Y, tile);
+    for (const b of map.beacons) { drawBeacon(b, X, Y, tile); drawTurret(b, X, Y, tile); }
 
     // rings
     for (const r of G.rings) {
@@ -1389,8 +1906,10 @@
     for (const e of G.enemies) units.push(e);
     units.push({ kind: "player", ...G.player, ref: G.player });
     units.sort((a, b) => a.y - b.y);
+    drawPlayerAuras(X, Y, tile);
     for (const u of units) {
       if (u.x < cx - halfW - 2 || u.x > cx + halfW + 2 || u.y < cy - halfH - 2 || u.y > cy + halfH + 2) continue;
+      drawExpansionUnits(u, X, Y, tile);
       drawUnit(u, X, Y, tile);
     }
 
@@ -1539,7 +2058,31 @@
       ctx.fillRect(wid * 0.36, -hgt * 0.5, wid * 0.3, hgt * 0.12);
       ctx.fillStyle = ACCENT.blaster;
       ctx.fillRect(wid * 0.6, -hgt * 0.49, wid * 0.08, hgt * 0.1);
-    } else if (cls === "recruiter") {
+    } else if (cls === "bomber" && u.kind === "enemy") {
+      // sparking fuse on top of head + orange belt
+      const fy = top - hgt * 0.05;
+      ctx.strokeStyle = "#3a2a1a"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(0, top); ctx.quadraticCurveTo(wid * 0.2, fy - hgt * 0.12, wid * 0.32, fy - hgt * 0.2); ctx.stroke();
+      const spark = 0.6 + 0.4 * Math.random();
+      ctx.fillStyle = "rgba(255,220,90," + spark + ")";
+      ctx.beginPath(); ctx.arc(wid * 0.32, fy - hgt * 0.2, Math.max(2, tile * 0.07) * spark, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#ff8a3c";
+      ctx.fillRect(-wid * 0.28, -hgt * 0.45, wid * 0.56, hgt * 0.1);
+      return;
+    }
+    if (cls === "shield" && u.kind !== "civ") {
+      // front shield plate
+      ctx.save();
+      ctx.fillStyle = "#9fb3d9"; ctx.strokeStyle = "#e6eeff"; ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(wid * 0.34, -hgt * 0.66); ctx.lineTo(wid * 0.72, -hgt * 0.6); ctx.lineTo(wid * 0.72, -hgt * 0.22);
+      ctx.quadraticCurveTo(wid * 0.53, -hgt * 0.02, wid * 0.34, -hgt * 0.22); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#ffd35a"; ctx.fillRect(wid * 0.49, -hgt * 0.46, wid * 0.08, hgt * 0.22);
+      ctx.restore();
+      return;
+    }
+    if (cls === "recruiter") {
       // star / aura halo
       const hy = top - hgt * 0.14;
       const pulse = 0.8 + 0.2 * Math.sin(performance.now() / 200 + (u.bob || 0));
@@ -1678,7 +2221,12 @@
     const dot = (x, y, c, s = 1) => { mctx.fillStyle = c; mctx.fillRect(x * S - s + 1, y * S - s + 1, S * s, S * s); };
     for (const c of G.civs) dot(c.x, c.y, CIV_TINTS[c.tint || 0]);
     for (const f of G.followers) dot(f.x, f.y, COL.follower);
-    for (const e of G.enemies) dot(e.x, e.y, COL.enemy, e.cmd ? 2 : 1);
+    for (const e of G.enemies) dot(e.x, e.y, e.boss ? "#ff9a3c" : COL.enemy, e.boss ? 3 : e.cmd ? 2 : 1);
+    for (const c of (G.crates || [])) {
+      mctx.save(); mctx.translate(c.x * S, c.y * S); mctx.rotate(Math.PI / 4);
+      mctx.fillStyle = POWERUPS[c.type].color; mctx.fillRect(-3, -3, 6, 6);
+      mctx.strokeStyle = "#fff"; mctx.lineWidth = 1; mctx.strokeRect(-3, -3, 6, 6); mctx.restore();
+    }
     for (const b of map.beacons) {
       mctx.strokeStyle = b.owner === 1 ? "#7dff5a" : b.owner === 2 ? "#ff4d5e" : "#ffffff";
       mctx.lineWidth = 2;
@@ -1747,6 +2295,11 @@
     if (e.repeat) { G.keys[e.code] = true; return; }
     G.keys[e.code] = true;
     if (G.state === "title" && (e.code === "Enter" || e.code === "Space")) { startStage(1); return; }
+    if (G.state === "levelup") {
+      const idx = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code];
+      if (idx !== undefined) pickUpgrade(idx);
+      return;
+    }
     if (G.state !== "playing") return;
     if (e.code === "Space") doPulse();
     else if (e.code === "KeyQ") cycleOrder();
@@ -1852,6 +2405,7 @@
   // ---------------------------------------------------------------- boot
   async function boot() {
     Sound.init();
+    loadRecords();
     resize();
     await Sprites.load();
     // title backdrop: generate a preview stage
@@ -1902,6 +2456,22 @@
       return { followers: count(G.followers), enemies: count(G.enemies), civs: count(G.civs), civLooks: G.civs.reduce((m, c) => { m[c.look] = (m[c.look] || 0) + 1; return m; }, {}) };
     },
     bolts: () => G.bolts.length,
+    expansion() {
+      return {
+        theme: map ? map.theme : null, level: G.run.level, xp: G.run.xp, xpNext: G.run.xpNext, up: { ...G.run.up },
+        pendingLevels: G.pendingLevels, crates: G.crates.map(c => ({ x: c.x, y: c.y, type: c.type })), cratesCollected: G.cratesCollected || 0,
+        streak: G.streak, bestStreak: G.bestStreak || 0, buffs: { ...G.buffs }, turretShots: G.turretShots || 0,
+        boss: G.boss && !G.boss.dead ? { hp: G.boss.hp, maxHp: G.boss.maxHp, slam: !!G.boss.slam } : null, bossSpawned: G.bossSpawned,
+        records: { ...Records }, choices: G.upgradeChoices ? G.upgradeChoices.map(u => u.id) : null,
+        turrets: map ? map.beacons.map(b => ({ owner: b.owner })) : [],
+      };
+    },
+    giveXp: (n) => gainXp(n),
+    spawnCrateNear: (type) => { const p = G.player; G.crates.push({ x: p.x + 1.5, y: p.y, type: type || "med", bob: 0, life: 45 }); },
+    spawnBoss: () => spawnWarlord(),
+    addEnemy: (cls, dx = 3, dy = 0) => { const p = G.player; const e = makeUnit("enemy", Math.floor(p.x + dx), Math.floor(p.y + dy)); e.x = p.x + dx; e.y = p.y + dy; applyClass(e, cls); e.squad = -1; e.home = { x: Math.floor(e.x), y: Math.floor(e.y) }; G.enemies.push(e); return e; },
+    captureSector: (i) => { const b = map.beacons[i]; b.prog = 100; },
+    pickUpgrade: (i) => pickUpgrade(i),
     forceLose: () => { if (G.state === "playing") G.player.hp = 0; },
   };
 })();

@@ -23,7 +23,8 @@
             <span class="c-enemy">✖ <b id="enemyCount">0</b></span>
             <span class="timer" id="timeLabel">0:00</span>
           </div>
-          <div class="order-row">Order: <b id="orderLabel">FOLLOW</b></div>
+          <div class="order-row">Order: <b id="orderLabel">FOLLOW</b><span id="streakBadge" class="hidden"></span></div>
+          <div class="xp-row"><span id="lvlLabel">Lv 1</span><div class="xpbar"><div id="xpFill"></div></div></div>
         </div>
         <div id="rightCol">
           <div id="minimapWrap" class="panel"><canvas id="minimap"></canvas></div>
@@ -32,6 +33,8 @@
       </div>
 
       <div id="toast" class="hidden"></div>
+      <div id="bossBar" class="hidden"><div class="boss-name">👑 Rival Warlord</div><div class="boss-track"><div id="bossFill"></div></div></div>
+      <div id="buffs"></div>
       <div id="danger" class="hidden">⚠ Danger! Fall back and regroup</div>
 
       <div id="buttons">
@@ -59,6 +62,15 @@
           <div><b>Squad</b> Troopers, speedy Scouts, tough Brutes, ranged Blasters and healing Recruiters</div>
           <div><b>Win</b> Capture all 5 sectors or defeat every red squad</div>
         </div>
+        <div class="records" id="titleRecords"></div>
+      </div>
+    </div>
+
+    <div id="levelScreen" class="overlay hidden">
+      <div class="lvl-card-wrap">
+        <h2>⬆ Level <span id="lvlNum">2</span>! Choose an upgrade</h2>
+        <div class="cards" id="upgradeCards"></div>
+        <p class="lvl-hint">Tap a card or press 1 / 2 / 3</p>
       </div>
     </div>
 
@@ -67,6 +79,7 @@
         <h1 id="endTitle">Victory!</h1>
         <p class="tagline" id="endReason"></p>
         <div class="stats-grid" id="endStats"></div>
+        <div class="records" id="endRecords"></div>
         <div class="btn-row">
           <button class="big-btn" id="nextBtn">Next Stage ▶</button>
           <button class="big-btn secondary" id="againBtn">Play Again</button>

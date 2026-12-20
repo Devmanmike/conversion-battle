@@ -47,6 +47,32 @@ Every moving character has a bounce-and-tilt walk cycle and settles upright when
 
 Each stage after the first adds enemy squads and crowned **Commanders** with higher morale. Victory shows time, converted civilians, peak squad and sectors held, with **Next Stage** and **Play Again**. Defeat offers an instant retry.
 
+## Expansion
+
+- **Sector defense turrets:** every sector beacon you hold builds a turret that automatically fires at nearby red units, so captured sectors defend themselves.
+- **Powerup crates:** crates drop onto the map during a stage. Walk over one to collect it:
+  - **Medpack:** restores your morale.
+  - **Overcharge:** faster attacks and stronger bolts for a few seconds.
+  - **Magnet Rally:** pulls nearby civilians toward you and speeds up conversion for a few seconds.
+  - **Reinforcement Pod:** drops two extra recruits into your squad.
+  - Active buffs show as chips under the stats panel.
+- **XP and level-up upgrades:** converting civilians, flipping or defeating enemies, capturing sectors and beating the boss earn XP. Each level-up pauses the game and offers 3 upgrade cards (tap one or press 1 / 2 / 3), then play resumes:
+  - **Twin Bolts:** attack fires extra spread bolts (up to 3-way).
+  - **Rapid Fire:** shorter attack cooldown.
+  - **Mega Pulse:** bigger Convert Pulse with stronger stun and damage.
+  - **Squad Haste:** followers move faster and convert quicker.
+  - **Iron Morale:** +20 max morale for you and your squad, full heal.
+  - **Vampiric Rally:** converting or flipping units restores your morale.
+  - **Supply Drop:** calls in reinforcements.
+  - Upgrades carry over between stages and reset on a new run.
+- **New enemies:**
+  - **Bomber:** rushes your squad, flashes a fuse, then explodes in a shockwave. Bombers never flip to your side.
+  - **Shieldbearer:** carries a front shield that blocks most of the damage from bolts coming at its front; hit it from behind or stun it with Pulse.
+- **Rival Warlord boss:** appears on Stage 2 and later, and on Stage 1 once you hold 3 sectors. It has a boss health bar, a telegraphed ground slam and a fan of bolts. Defeating it triggers a celebration and a burst of new followers.
+- **Rotating stage themes:** each stage changes its look: Neon District, Industrial Foundry, Desert Outpost and Frozen Citadel, then the cycle repeats.
+- **Conversion streaks:** converting civilians or flipping enemies in quick succession builds a streak (x2, x3, ...) shown next to your order, with bonus score.
+- **Saved records:** your best stage, best score and total civilians converted are saved in the browser (localStorage) and shown on the title screen and end screens.
+
 ## Technical notes
 
 - Procedural 72×72 maps with wall blocks; generation keeps only the largest connected region and checks with a flood fill, so the player, beacons, civilians and enemies always spawn on connected open tiles.
@@ -54,4 +80,4 @@ Each stage after the first adds enemy squads and crowned **Commanders** with hig
 - Terrain is pre-rendered once per map. The minimap's static layer is cached on an offscreen canvas and rebuilt only when sector ownership changes.
 - Procedural Web Audio sound effects; the AudioContext unlocks on the first click, tap or key press.
 - If the sprite ever fails to load, a procedural block-person sprite is used instead.
-- `window.CB` exposes a small debug/test API (`CB.snapshot()`, `CB.checkConnectivity()`).
+- `window.CB` exposes a small debug/test API (`CB.snapshot()`, `CB.checkConnectivity()`, `CB.expansion()`, `CB.giveXp()`, `CB.spawnCrateNear()`, `CB.spawnBoss()`, `CB.addEnemy()`).
