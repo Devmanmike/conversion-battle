@@ -160,7 +160,10 @@ h1 { margin:0; font-size:46px; line-height:.95; text-align:left; letter-spacing:
 .records b { color:#ffd35a; }
 
 @media (max-width: 700px) {
-  #bossBar { top:auto; bottom: calc(max(10px, env(safe-area-inset-bottom)) + 150px); width:min(320px, 80vw); }
+  /* portrait: boss bar sits under the stats/minimap row so it never covers the player near the bottom edge */
+  #bossBar { top: calc(max(8px, env(safe-area-inset-top)) + 122px); width:min(290px, calc(100vw - 92px)); }
+  #hud:has(#bossBar:not(.hidden)) #buffs { top: calc(max(8px, env(safe-area-inset-top)) + 172px); }
+  #hud:has(#bossBar:not(.hidden)) #toast { top: calc(max(8px, env(safe-area-inset-top)) + 226px); }
   #buffs { top: calc(max(8px, env(safe-area-inset-top)) + 118px); }
   /* keep toasts clear of the buff chips on tall phone screens */
   #toast { top: calc(max(8px, env(safe-area-inset-top)) + 190px); }
